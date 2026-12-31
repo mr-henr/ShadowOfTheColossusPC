@@ -8,4 +8,4 @@
 | Research: Awakening of Mono | Research thread | `RESEARCH_AWAKENING_OF_MONO.md` | Done, imported |
 | Research: Sad Origami pack and USA disc | Research thread | `RESEARCH_SAD_ORIGAMI.md` | Done, imported |
 | Comparative analysis and architecture | Unassigned | `COMPARATIVE_ANALYSIS.md`, `ARCHITECTURE.md` | Blocked by research |
-| Proof of concept | Proof of concept thread | Own branch and worktree | In progress; waits for the baseline build and benchmark before running the game |
+| Proof of concept | Proof of concept thread | `feature/texture-identification` | In progress; waits for the baseline build and benchmark before running the game |
