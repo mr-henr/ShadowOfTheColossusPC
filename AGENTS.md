@@ -18,7 +18,10 @@ hand-made map. Existing documentation in `README.md` and `docs/` still applies.
 - Everything an agent creates (sessions, caches, temporary files, builds, port data) stays in the
   owner's two project folders, listed in the local, untracked `CLAUDE.md`. Load the local `env.sh`
   first and call Codex only through its `codexp` helper. Reading the existing sign-in is allowed;
-  copying it is not.
+  copying it is not. The owner decided on 2026-12-31 to keep that sign-in: do not ask for another.
+  Codex still refreshes `models_cache.json` and a sandbox log in its own home folder. That folder
+  serves other projects, so never clean it.
+- Delete what this project generated once it has no further use. Never delete the owner's files.
 - The original disc image, texture pack, BIOS and mods are read-only.
 - Do not open a pull request against upstream without the owner's explicit approval.
 - Do not copy code from another project before its entry in `LICENSE_REVIEW.md` allows it.
