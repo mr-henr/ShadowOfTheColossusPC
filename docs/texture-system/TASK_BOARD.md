@@ -8,5 +8,7 @@
 | Research: Awakening of Mono | Research thread | `RESEARCH_AWAKENING_OF_MONO.md` | Done, imported |
 | Research: Sad Origami pack and USA disc | Research thread | `RESEARCH_SAD_ORIGAMI.md` | Done, imported |
 | Comparative analysis and architecture (proof of concept scope) | Proof of concept thread | `COMPARATIVE_ANALYSIS.md`, `ARCHITECTURE.md` | Done |
-| Proof of concept | Proof of concept thread (Codex wrote the module, Claude reviewed and tested) | `feature/texture-identification` | Done, waiting for review and integration |
-| Full implementation | Unassigned | `IMPLEMENTATION_PLAN.md` | Ready |
+| Proof of concept | Proof of concept thread (Codex wrote the module, Claude reviewed and tested) | `feature/texture-identification` | Done, integrated |
+| Phase 5, loading and memory | Streaming thread (Codex wrote it, Claude reviewed, corrected and tested) | `codex/texture-streaming`: renderers, `sotc_texture_stream.h`, `sotc_texture_mods.h`, `sotc_texture_dds.h`, `requestReplacement` in `sotc_native.cpp` | In review |
+| Phase 4, coverage of the pack | Coverage thread | `codex/texture-pack-coverage`: `sotc_pcsx2_textures.h`, `findReplacement` in `sotc_native.cpp` | In progress |
+| Phase 6, menu and launcher | Unassigned | `IMPLEMENTATION_PLAN.md` | Ready after phases 4 and 5 |
