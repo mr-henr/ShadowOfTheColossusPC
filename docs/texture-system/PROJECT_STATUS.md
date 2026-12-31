@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-31. Phase 0 (preparation) in progress.
+Updated: 2026-12-31. Phase 0 (preparation) and phase 1 (research) done. Proof of concept in progress.
 
 | Item | Value |
 | --- | --- |
