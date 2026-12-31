@@ -15,6 +15,14 @@ hand-made map. Existing documentation in `README.md` and `docs/` still applies.
 - Branch from `integration/native-texture-support`. Never commit to `main`: it mirrors upstream.
 - Make small commits. Never force push, rewrite history or discard someone else's changes.
 - Never commit game data, disc images, BIOS files, texture packs, credentials or personal paths.
+- Everything an agent creates (sessions, caches, temporary files, builds, port data) stays in the
+  owner's two project folders, listed in the local, untracked `CLAUDE.md`. Load the local `env.sh`
+  first and call Codex only through its `codexp` helper. Reading the existing sign-in is allowed;
+  copying it is not. The owner decided on 2026-12-31 to keep that sign-in: do not ask for another.
+  Codex still refreshes `models_cache.json` and a sandbox log in its own home folder. That folder
+  serves other projects, so never clean it.
+- Delete what this project generated once it has no further use. Never delete the owner's files.
+- The original disc image, texture pack, BIOS and mods are read-only.
 - Do not open a pull request against upstream without the owner's explicit approval.
 - Do not copy code from another project before its entry in `LICENSE_REVIEW.md` allows it.
 - When a texture match is uncertain or ambiguous, keep the original texture.
@@ -22,6 +30,26 @@ hand-made map. Existing documentation in `README.md` and `docs/` still applies.
 - Code written by one agent is reviewed by a different one (Claude reviews Codex and vice versa).
 - Report only tests that were actually run. Separate facts, hypotheses and limitations.
 - Code, commits and documentation are in English. Talk to the owner in Brazilian Portuguese.
+
+## Commits, branches and releases
+
+Follow GenissonEmilio's conventions, taken from the upstream history up to v1.2.46.
+
+- **Subject:** English, imperative, capitalized, no final period, about 55 characters and at most 72.
+  Say what changes for the player or the code: `Keep animated palettes matched to their pack files`.
+  No `feat:` or `fix:` prefix. A platform or feature name may lead: `Android: ...`, `Co-op: ...`.
+- **Body:** optional, wrapped at about 76 columns. Explain the cause and the effect, with measurements
+  when there are any. Keep the `Co-Authored-By` trailer when an agent wrote the change.
+- **Branches:** `claude/<topic>` or `codex/<topic>`, by the agent that writes the code, in short
+  kebab-case. `integration/native-texture-support` is the only exception. Branches published before
+  this rule keep their names.
+- **Merging:** a merge commit for each topic branch. Do not squash or rebase published work.
+- **Pull requests:** what changes, measurements, what was checked and what was not checked.
+- **Versions:** a `claude/bump-X.Y.Z` branch with one commit, `Version X.Y.Z`, that edits only
+  `VERSION` in `tools/desktop/model.py`. The tag is `vX.Y.Z`. Do not bump it without the owner's approval.
+- **Release notes:** titled `Colossus vX.Y.Z`, with `## Português` first and `## English` second.
+  Each bullet starts with a bold topic, describes the effect for the player and ends with `(#PR)`.
+  Upstream has no changelog file: `docs/texture-system/CHANGELOG.md` only feeds these notes.
 
 ## After finishing
 
