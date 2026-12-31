@@ -5,6 +5,7 @@ Updated: 2026-12-31. Phase 0 (preparation) in progress.
 | Item | Value |
 | --- | --- |
 | Upstream | https://github.com/GenissonEmilio/ShadowOfTheColossusPC |
+| Fork | https://github.com/mr-henr/ShadowOfTheColossusPC |
 | Base commit | `b06394888d0b4c906f7034771782749ea8fd6231` (tag `v1.2.46`, 2026-12-30) |
 | Integration branch | `integration/native-texture-support` |
 | Upstream license | GPL-3.0 (launcher under `tools/desktop`: MIT) |
