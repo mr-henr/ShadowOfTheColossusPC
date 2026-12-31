@@ -13,3 +13,55 @@
 
 Not run: Python and packaging tests, the graphical launcher, the PAL edition, colossi and any visual comparison.
 The game ran in a hidden window, so nothing was checked by eye.
+
+## Proof of concept, 2026-12-31: PCSX2 names computed while the game runs
+
+USA disc, OpenGL, Windows, commit `f6e6cf1`. Pack: Sad Origami, complete and unmodified, read from a folder.
+Reference: PCSX2 v2.8.2, official build, `hw_mipmap` off. Screenshots stay local because they show game and pack art.
+
+| Check | Result |
+| --- | --- |
+| `tests/native/pcsx2_textures.cpp` with 712 textures read from the disc (PSMCT32, PSMT8, PSMT4) | Passed: every name equals the pack's file name |
+| Same test with one corrupted vector | Fails, as it must |
+| `tests/native/texture_mods.cpp` (existing) | Passed |
+| Names dumped by PCSX2 on the same route, against the names logged by the port | 573 of 578 equal. The other five are explained below |
+| Scripted route with the pack | 163 of 163 exact matches replaced, no load failure, no crash |
+| Pack files painted by category | Each colour appears only where expected: hero, Mono, horse, plants, interface, scenery |
+| Port with the pack against PCSX2 with the pack, by eye | Same replaced textures in the title, gate, corridor and shrine |
+| Without a pack: official build against this branch | No difference found. Same pauses and memory (`BENCHMARKS.md`). Screenshots of 60 shared frames differ as much as between two runs of this branch |
+
+The five names only PCSX2 produced:
+
+- `7142dff5b9fcf329`: the menu text. The port redraws it with its own button prompts and never replaces it.
+- `2e2b6a65a1980d82`, `4e48212973751db9`, `da24890553aabee`: HUD gauge, frame and sword. The HUD did not appear in the
+  port's scripted route. The offline test covers the three names.
+- `d64b72be784893d-…-r64x0-…`: a CLAMP region, out of scope. PCSX2 v2.8.2 writes `r64x0` where the pack file has `r400000`.
+
+### The six representative textures
+
+Every name below was computed by the port, dumped by PCSX2 (except where noted) and exists in the pack.
+
+| Type | PCSX2 name | Original | Pack file | Seen |
+| --- | --- | --- | --- | --- |
+| Character | `6af690ff9f6049d9-391d20936a03084-00001dd4` | 128x128, 3 levels | DDS 2048x2048, 12 levels | Hero's cloak |
+| Scenery | `79cf25eb90746d08-c7f9e30e4f6d894f-00002214` | 256x256, 4 levels | DDS 4096x4096 | Shrine gate |
+| Interface | `286053a6aa978cd3-47c729e967e441fe-00001e14` | 256x128 | PNG 2048x1024 | Title logo |
+| Transparency | `98bba43e937b71a7-a2a6d174116854b4-00001994` | 64x64 | DDS 512x512 | Bush in the shrine |
+| Indexed palette | `cf6c062a67fd4a1e-6d63a249d5f9f91a-00002214` | 256x256, 16 colours, 3 levels | DDS 1024x1024 | Horse's mane and tail |
+| Variants | `afca14c52f262092` with palettes `ece8a7ed10e40881` and `ebceb3ef6db45944` | 128x128 | Two DDS 1024x1024 | Moss. PCSX2 dumped only the first palette |
+
+`7f26606f76af4496` is a second variant case: 18 palettes, all replaced by the port and all dumped by PCSX2.
+
+### Effective palettes
+
+The research left 253 pack files whose palette is not stored on the disc. Of these, 96 appeared while the game ran,
+because the game rewrites the palette: `2ab499b40405f153` 44 of 44, `51765e5c9b8efc4d` 35 of 36 and
+`7f26606f76af4496` 17 of 17. The 61 files of `7d2da85cf38e5d8a` (`hw_waterfall_1`) stay unexplained: the route does not
+visit the waterfall. `3d6eb4304ed14729`, `d5f32cf39b5f4f06` and `185faf140613ef5d` used other palettes than the pack's.
+
+### Not tested
+
+- Open world, waterfalls, combat, the 16 colossi, other cutscenes, the HUD and the pause menu.
+- PSMT8 replacement in the game: 29 PSMT8 textures were seen, none is in the pack. Only the offline test covers it.
+- Vulkan with a pack, the PAL edition, Linux, and the launcher.
+- Region names, `0000` names, reading the pack from a ZIP, asynchronous loading.

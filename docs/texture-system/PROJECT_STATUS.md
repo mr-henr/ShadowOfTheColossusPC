@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-31. Phase 0 (preparation) and phase 1 (research) done. Proof of concept in progress.
+Updated: 2026-12-31. Phases 0, 1 and 3 done, phase 2 (architecture) done for the proof of concept, which passed. Full implementation not started.
 
 | Item | Value |
 | --- | --- |

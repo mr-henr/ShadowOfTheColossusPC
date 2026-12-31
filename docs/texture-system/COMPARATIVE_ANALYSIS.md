@@ -1,7 +1,7 @@
 # Comparative analysis
 
 Sources: the four `RESEARCH_*.md` files, which cite code lines and commits. Read from
-code and from offline checks against the USA disc. Not measured in a running game.
+code and from offline checks against the USA disc. `TEST_REPORT.md` has the later checks in a running game.
 
 | | PCSX2 | ShadowOfTheColossusPC | Awakening of Mono |
 | --- | --- | --- | --- |
