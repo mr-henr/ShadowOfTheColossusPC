@@ -15,6 +15,11 @@ hand-made map. Existing documentation in `README.md` and `docs/` still applies.
 - Branch from `integration/native-texture-support`. Never commit to `main`: it mirrors upstream.
 - Make small commits. Never force push, rewrite history or discard someone else's changes.
 - Never commit game data, disc images, BIOS files, texture packs, credentials or personal paths.
+- Everything an agent creates (sessions, caches, temporary files, builds, port data) stays in the
+  owner's two project folders, listed in the local, untracked `CLAUDE.md`. Load the local `env.sh`
+  first and call Codex only through its `codexp` helper. Reading the existing sign-in is allowed;
+  copying it is not.
+- The original disc image, texture pack, BIOS and mods are read-only.
 - Do not open a pull request against upstream without the owner's explicit approval.
 - Do not copy code from another project before its entry in `LICENSE_REVIEW.md` allows it.
 - When a texture match is uncertain or ambiguous, keep the original texture.
