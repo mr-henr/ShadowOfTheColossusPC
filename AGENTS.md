@@ -46,6 +46,8 @@ Follow GenissonEmilio's conventions, taken from the upstream history up to v1.2.
 - **Merging:** a merge commit for each topic branch. Do not squash or rebase published work.
   Topic branches reach `integration/native-texture-support` through a pull request inside the fork. GitHub
   suggests upstream as the base: always pass and check `mr-henr/ShadowOfTheColossusPC` (owner, 2026-12-31).
+  Merge it with `git merge --no-ff` and push, not with the site's button, which signs the commit with the
+  owner's personal e-mail address. Use GitHub's message, `Merge pull request #N from mr-henr/<branch>`.
 - **Pull requests:** what changes, measurements, what was checked and what was not checked.
 - **Versions:** a `claude/bump-X.Y.Z` branch with one commit, `Version X.Y.Z`, that edits only
   `VERSION` in `tools/desktop/model.py`. The tag is `vX.Y.Z`. Do not bump it without the owner's approval.
