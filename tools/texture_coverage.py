@@ -1,0 +1,109 @@
+"""Measure PCSX2 pack coverage across one or more texture key logs."""
+
+import argparse
+import csv
+import json
+from collections import Counter
+from pathlib import Path
+
+
+def rows(path):
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        yield from csv.DictReader(stream)
+
+
+def coverage(pack, logs, validated=None):
+    images = list(rows(pack))
+    indexed = {row["file"]: row for row in images if row["status"] == "indexed"}
+    names = {row["name"]: file for file, row in indexed.items() if row["kind"] != "region"}
+    kinds = Counter(row["kind"] for row in images if row["status"] != "ignored")
+    status = Counter(row["status"] for row in images)
+    outcomes = {}
+    textures = {}
+    for log in logs:
+        for row in rows(log):
+            name, result = row["pcsx2_name"], row["result"]
+            reported = {file for file in row["file"].split("|") if file in indexed}
+            files = reported.copy()
+            if name in names:
+                files.add(names[name])
+            # A match in any run takes precedence over misses in other runs.
+            rank = 2 if files else int(result == "other_palette")
+            textures[name] = max(textures.get(name, 0), rank)
+            for file in files:
+                outcomes.setdefault(file, "seen")
+                if file in reported and result in ("replaced", "load_failed") and outcomes[file] != "replaced":
+                    outcomes[file] = result
+
+    verdicts = {}
+    if validated:
+        for row in rows(validated):
+            file, verdict = row["file"], row["verdict"]
+            if verdict not in ("ok", "wrong"):
+                raise ValueError(f"Invalid verdict for {file}")
+            if file in indexed and verdicts.get(file) != "wrong":
+                verdicts[file] = verdict
+
+    for row in images:
+        file = row["file"]
+        row.update(seen=int(file in outcomes), result=outcomes.get(file, ""), validated=verdicts.get(file, ""))
+    counts = Counter(outcomes.values())
+    total = len(indexed)
+    proven = sum(result == "replaced" and verdicts.get(file) == "ok" for file, result in outcomes.items())
+    summary = {
+        "pack": {
+            "images": len(images),
+            "valid": {kind: kinds[kind] for kind in ("standard", "malformed", "region")},
+            "unique": total, "duplicates": status["duplicate"], "ignored": status["ignored"],
+        },
+        "runtime": {
+            "seen": len(outcomes), "replaced": counts["replaced"], "load_failed": counts["load_failed"],
+            "seen_only": counts["seen"], "textures": len(textures),
+            "no_file": sum(rank == 0 for rank in textures.values()),
+            "other_palette": sum(rank == 1 for rank in textures.values()),
+        },
+        "validated": {
+            "ok": sum(value == "ok" for value in verdicts.values()),
+            "wrong": sorted(file for file, value in verdicts.items() if value == "wrong"),
+        },
+        "proven": {"files": proven, "total": total},
+    }
+    return summary, images
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pack", required=True, type=Path)
+    parser.add_argument("logs", nargs="+", type=Path)
+    parser.add_argument("--validated", type=Path)
+    parser.add_argument("--json", type=Path)
+    parser.add_argument("--csv", type=Path)
+    args = parser.parse_args()
+    try:
+        summary, images = coverage(args.pack, args.logs, args.validated)
+    except (ValueError, KeyError, OSError, csv.Error) as error:
+        parser.error(str(error))
+    if args.json:
+        args.json.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if args.csv:
+        with args.csv.open("w", encoding="utf-8", newline="") as stream:
+            fields = ("file", "kind", "name", "status", "seen", "result", "validated")
+            writer = csv.DictWriter(stream, fields, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(images)
+
+    pack, run, visual, proven = (summary[key] for key in ("pack", "runtime", "validated", "proven"))
+    print("Pack  {images} images, {valid[standard]} standard, {valid[malformed]} malformed, "
+          "{valid[region]} regions, {unique} unique, {duplicates} duplicates, {ignored} ignored".format(**pack))
+    print("Runtime  {seen} files seen, {replaced} replaced, {load_failed} failed, {seen_only} seen only\n"
+          "         {textures} textures, {no_file} without files, {other_palette} with another palette only".format(**run))
+    print(f"Visual  {visual['ok']} ok, {len(visual['wrong'])} wrong")
+    for file in visual["wrong"]:
+        print(f"  {file}")
+    files, total = proven["files"], proven["total"]
+    percent = f" ({files * 10000 // total / 100:.2f}%)" if total else ""
+    print(f"Proven  {files}/{total}{percent}")
+
+
+if __name__ == "__main__":
+    main()
