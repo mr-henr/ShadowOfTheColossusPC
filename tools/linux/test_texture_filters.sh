@@ -18,3 +18,6 @@ g++ -std=c++20 -O1 -Igame/overrides -I"$kit/source/raylib" \
   -lGL -lX11 -pthread -ldl -lm -o "$out/check-mods"
 mkdir -p "$out/dumped"
 "$out/check-mods" "$out/dumped"
+g++ -std=c++20 -O1 -Igame/overrides -IPS2Recomp/ps2xRuntime/include \
+  tests/native/pcsx2_textures.cpp "$kit/lib/libps2_runtime.a" -o "$out/check-pcsx2"
+"$out/check-pcsx2" "$out/pcsx2"
