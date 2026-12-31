@@ -880,12 +880,11 @@ namespace sotc_native
 
     namespace pcsx2 = sotc_pcsx2_textures;
 
-    std::optional<pcsx2::Key> pcsx2Key(const TexSource &src)
+    // Level 0 as the GS reads it: one byte a texel for the indexed formats, RGBA otherwise.
+    std::vector<uint8_t> levelTexels(const TexSource &src)
     {
-        if (!src.psm)
-            return pcsx2::makeKey(0, src.width, src.height, src.pixels.data(), nullptr);
-        if (src.pixels.empty())
-            return std::nullopt;
+        if (src.pixels.empty() || !src.psm)
+            return src.pixels;
         TexSource indexed = src;
         indexed.levels = 1;
         for (uint32_t i = 0; i < 256; ++i)
@@ -893,10 +892,18 @@ namespace sotc_native
         std::vector<uint8_t> pixels;
         uint32_t levels;
         if (!decodeTexture(indexed, pixels, levels))
-            return std::nullopt;
+            return {};
         for (size_t i = 0; i < pixels.size() / 4; ++i)
             pixels[i] = pixels[i * 4];
-        return pcsx2::makeKey(src.psm, src.width, src.height, pixels.data(), src.palette);
+        return pixels;
+    }
+
+    std::optional<pcsx2::Key> pcsx2Key(const TexSource &src)
+    {
+        const auto texels = levelTexels(src);
+        if (texels.empty())
+            return std::nullopt;
+        return pcsx2::makeKey(src.psm, src.width, src.height, texels.data(), src.palette);
     }
 
     void logTextureKey(const std::filesystem::path &path, uint64_t nativeKey, pcsx2::Key id,
@@ -1051,6 +1058,20 @@ namespace sotc_native
         }
     }
 
+    // Built once, on the thread that loads the textures.
+    const pcsx2::Index &pcsx2Index()
+    {
+        thread_local const auto index = [] {
+            auto pack = pcsx2::buildIndex(mods::replacements());
+            std::fprintf(stderr, "[sotc:textures] PCSX2 pack: %zu files, %zu regions, %zu malformed, %zu duplicates, %zu ignored names\n",
+                         pack.files.size(), pack.regions, pack.malformed, pack.duplicates, pack.ignored);
+            if (!keyLogPath().empty() && !pcsx2::writePackReport(pack, keyLogPath().parent_path() / "texture_pack.csv"))
+                std::fputs("[sotc:textures] cannot write texture_pack.csv\n", stderr);
+            return pack;
+        }();
+        return index;
+    }
+
     std::vector<mods::Entry> findReplacement(const TexSource &src, uint64_t nativeKey,
                                               const std::optional<pcsx2::Key> &id, std::filesystem::path &file)
     {
@@ -1060,23 +1081,25 @@ namespace sotc_native
             thread_local const auto mapPath = mods::directory("SOTC_TEXTURE_MOD_MAP");
             return mods::nativeEntries(folder, nativeKey, src.width, src.height, mapPath);
         }
-        thread_local const auto index = [&] {
-            auto pack = pcsx2::buildIndex(folder);
-            std::fprintf(stderr, "[sotc:textures] PCSX2 pack: %zu files, %zu duplicates, %zu ignored names\n",
-                         pack.files.size(), pack.duplicates, pack.ignored);
-            return pack;
-        }();
-        const auto match = index.files.find(*id);
-        if (match == index.files.end())
-            return {};
-        file = match->second;
-        mods::Entry entry{mods::mappedImage(folder, file), 0, 0, src.width, src.height, true};
-        if (pcsx2::extension(file.extension().string(), ".png"))
+        const auto &index = pcsx2Index();
+        std::vector<uint8_t> texels;
+        if (!index.files.contains(*id) && index.groups.contains({0, id->palette, id->bits}))
+            texels = levelTexels(src);
+        std::vector<mods::Entry> entries;
+        for (const auto &match : pcsx2::find(index, *id, texels.empty() ? nullptr : texels.data()))
         {
-            auto dds = file;
-            entry.fallback = mods::mappedImage(folder, dds.replace_extension(".dds"));
+            mods::Entry entry{mods::mappedImage(folder, match.file), match.x, match.y, match.width, match.height, true};
+            if (pcsx2::extension(match.file.extension().string(), ".png"))
+            {
+                auto dds = match.file;
+                entry.fallback = mods::mappedImage(folder, dds.replace_extension(".dds"));
+            }
+            if (!entries.empty())
+                file += "|";
+            file += match.file;
+            entries.push_back(std::move(entry));
         }
-        return {std::move(entry)};
+        return entries;
     }
 
     void requestReplacement(const std::shared_ptr<TexSource> &src, uint64_t key, uint64_t drawKey, uint32_t repeatWidth)
@@ -1128,7 +1151,7 @@ namespace sotc_native
             bool loaded = tryEntries(findReplacement(*src, key, std::nullopt, file));
             try
             {
-                if (log || (!loaded && !mapped))
+                if (log || (!loaded && !mapped && (!pcsx2Index().files.empty() || !pcsx2Index().groups.empty())))
                     if (const auto id = pcsx2Key(*src))
                     {
                         const char *result = loaded ? "native" : "no_match";

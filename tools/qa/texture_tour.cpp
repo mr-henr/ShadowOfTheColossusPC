@@ -115,8 +115,9 @@ namespace
             if (!call(ram, ctx, runtime, kClipGroup, {work, work + 0x80u, work + 0x90u, group}))
                 continue;
             const float y = get<float>(ram, work + 0x44u);
-            if (std::isfinite(y) && (!found || y > height))
-                height = y;
+            if (!std::isfinite(y))
+                continue;
+            height = found ? std::max(height, y) : y;
             found = true;
         }
         return found;
@@ -290,15 +291,19 @@ namespace
         {
             std::stringstream fields(text);
             Step step;
-            if (!(fields >> step.kind >> step.number) || (step.kind != "boss" && step.kind != "area" && step.kind != "event") ||
-                step.number < (step.kind == "area" ? 0 : 1) || step.number > (step.kind == "area" ? 99 : step.kind == "boss" ? 16 : 8))
+            fields >> step.kind >> step.number;
+            const bool valid = !fields.fail();
+            for (float value; fields >> value;)
+                step.at.push_back(value);
+            const bool area = step.kind == "area";
+            const size_t numbers = step.at.size();
+            if (!valid || !fields.eof() || (!area && step.kind != "boss" && step.kind != "event") || step.number < (area ? 0 : 1) ||
+                step.number > (area ? 99 : step.kind == "boss" ? 16 : 8) || (area ? numbers == 1 || numbers > 3 : numbers != 0))
             {
                 std::fprintf(stderr, "[tour] bad step: %s\n", text.c_str());
                 g_failed = true;
                 continue;
             }
-            for (float value; fields >> value;)
-                step.at.push_back(value);
             g_steps.push_back(step);
         }
         g_updateCamera = runtime.lookupFunction(kUpdateCamera);
