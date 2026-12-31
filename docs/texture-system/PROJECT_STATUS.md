@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-31. Phases 0, 1 and 3 done, phase 2 (architecture) done for the proof of concept, which passed. Full implementation not started.
+Updated: 2026-12-31. Phases 0 to 3 and 5 (loading and memory) done. Phase 4 (coverage of the pack) in progress. Menu, launcher and full validation not started.
 
 | Item | Value |
 | --- | --- |

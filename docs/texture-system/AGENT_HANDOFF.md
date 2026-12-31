@@ -2,6 +2,20 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2026-12-31: phase 5, loading and memory
+
+- **Goal:** play with the complete pack on a 16 GB PC with an integrated GPU, without stutter and with bounded memory.
+- **Findings:** file work on one background worker and compressed uploads are enough. No upload had to be split.
+- **Files and functions:** `sotc_texture_stream.h` (`Stream`: `request`, `deliver`, `setLimits`), `sotc_texture_mods.h`
+  (`loadEntry`, `compose`, `fit`), `sotc_texture_dds.h` (`encodeLevel`), `requestReplacement`, `findReplacement` and
+  `deliverTextures` in `sotc_native.cpp`; `uploadTextureImage`, `textureUse` and `setTextureBudget` in the renderers.
+- **Local tools:** `bench/streaming` in the workspace: `build.sh` compiles only what changed, `tests.sh` runs the five native
+  tests, `run.sh` runs the route and `gaps.py` lists its pauses. Run them through `tools/pc-lock.sh`.
+- **Tests and results:** `TEST_REPORT.md` and `BENCHMARKS.md`.
+- **Problems:** `KNOWN_ISSUES.md`.
+- **Commits:** `658ed59` (renderers) and `87fa04d` (loading).
+- **Next steps:** the menu can call `Stream::setLimits()`. Shorten the wait for the pack's texture. Test Linux and Metal.
+
 ## 2026-12-31: phase 3, proof of concept
 
 - **Goal:** load a PCSX2 pack without dumps or a map, by computing each PCSX2 name while the game runs.

@@ -65,3 +65,23 @@ visit the waterfall. `3d6eb4304ed14729`, `d5f32cf39b5f4f06` and `185faf140613ef5
 - PSMT8 replacement in the game: 29 PSMT8 textures were seen, none is in the pack. Only the offline test covers it.
 - Vulkan with a pack, the PAL edition, Linux, and the launcher.
 - Region names, `0000` names, reading the pack from a ZIP, asynchronous loading.
+
+## Loading and memory, 2026-12-31
+
+USA disc, Windows, commit `87fa04d`, same pack and scripted route as above. Times and memory are in `BENCHMARKS.md`.
+
+| Check | Result |
+| --- | --- |
+| `texture_mods`, `texture_stream` (new), `pcsx2_textures`, `async_builds`, `vulkan_desktop_render_worker` | Passed. `pcsx2_textures` ran without the disc vectors |
+| Complete pack, OpenGL | 163 of 163 exact matches replaced, as in the proof of concept. No load failure, clean exit |
+| Complete pack, Vulkan | The same 163, no load failure, clean exit |
+| Budget of 96 MB, OpenGL | Clean exit. 63 textures replaced and 100 refused for lack of room, which kept the original. Peak working set of 648 MB |
+| No pack, OpenGL | Clean exit, memory as before |
+| Pictures of 24 moments against the proof of concept, by eye | Same textures, foliage and transparency. The runs are some frames apart, so pixels were not compared |
+
+Codex reviewed the change twice. Its first review found that Metal refused every pack texture, that a texture reduced for
+lack of room was never loaded again, and that packs with images smaller than the original stopped working. All three are
+corrected; the Metal correction is only read, not compiled.
+
+Not tested: Linux, Android and Metal builds, the PAL edition, native packs and `texture-map.json` in the game (only
+`texture_mods` covers their loading), save states with a pack, and everything outside the scripted route.

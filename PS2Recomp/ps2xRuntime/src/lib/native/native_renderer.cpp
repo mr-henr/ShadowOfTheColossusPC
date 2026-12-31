@@ -794,6 +794,22 @@ namespace
         bool hasMesh(uint64_t id) override { return a->hasMesh(id) && b->hasMesh(id); }
         void uploadMesh(uint64_t id, const native_renderer::Vertex *v, uint32_t n, bool f) override { a->uploadMesh(id, v, n, f), b->uploadMesh(id, v, n, f); }
         bool hasTexture(uint64_t id) override { return a->hasTexture(id) && b->hasTexture(id); }
+        bool supportsTextureFormat(native_renderer::TextureFormat format) override
+        {
+            return a->supportsTextureFormat(format) && b->supportsTextureFormat(format);
+        }
+        bool uploadTextureImage(uint64_t id, native_renderer::TextureImage &&image) override
+        {
+            if (!supportsTextureFormat(image.format))
+                return false;
+            auto copy = image;
+            if (!a->uploadTextureImage(id, std::move(image)))
+                return false;
+            b->uploadTextureImage(id, std::move(copy));
+            return true;
+        }
+        native_renderer::TextureUse textureUse() override { return a->textureUse(); }
+        void setTextureBudget(uint64_t bytes) override { a->setTextureBudget(bytes), b->setTextureBudget(bytes); }
         void uploadTexture(uint64_t id, uint32_t w, uint32_t h, const uint8_t *p, uint32_t l) override { a->uploadTexture(id, w, h, p, l), b->uploadTexture(id, w, h, p, l); }
         void beginFrame() override { a->beginFrame(), b->beginFrame(); }
         void draw(uint64_t m, const float c[16], const native_renderer::DrawState &s, float nearClip) override
@@ -1331,6 +1347,43 @@ namespace native_renderer
         ++c.texUploads;
         c.texBytes += static_cast<uint64_t>(width) * height * 4u;
     }
+    bool supportsTextureFormat(TextureFormat format)
+    {
+        return format == TextureFormat::Rgba8 || (backend() && g_backend->supportsTextureFormat(format));
+    }
+
+    bool uploadTextureImage(uint64_t id, TextureImage &&image)
+    {
+        if (!backend())
+            return false;
+        const uint64_t bytes = image.bytes.size();
+        const bool timed = tuning().frameLog;
+        const uint64_t start = timed ? nowUs() : 0;
+        if (!g_backend->uploadTextureImage(id, std::move(image)))
+            return false;
+        if (g_uploads.on)
+        {
+            ++g_uploads.textures;
+            g_uploads.textureBytes += bytes;
+        }
+        if (timed)
+        {
+            FrameCounters &c = frameCounters();
+            c.texUs += nowUs() - start;
+            ++c.texUploads;
+            c.texBytes += bytes;
+        }
+        return true;
+    }
+
+    TextureUse textureUse() { return backend() ? g_backend->textureUse() : TextureUse{}; }
+
+    void setTextureBudget(uint64_t bytes)
+    {
+        if (backend())
+            g_backend->setTextureBudget(bytes);
+    }
+
     // requestDrawDump: 1 waiting for a frame start, 2 recording that frame.
     int g_dumpState = 0;
     std::string g_dumpPath;
