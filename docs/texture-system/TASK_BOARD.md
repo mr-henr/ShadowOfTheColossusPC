@@ -7,5 +7,6 @@
 | Research: port texture pipeline | Research thread | `RESEARCH_SOTC_PC.md` | Done, imported |
 | Research: Awakening of Mono | Research thread | `RESEARCH_AWAKENING_OF_MONO.md` | Done, imported |
 | Research: Sad Origami pack and USA disc | Research thread | `RESEARCH_SAD_ORIGAMI.md` | Done, imported |
-| Comparative analysis and architecture | Unassigned | `COMPARATIVE_ANALYSIS.md`, `ARCHITECTURE.md` | Ready |
-| Proof of concept | Proof of concept thread | `feature/texture-identification` | In progress |
+| Comparative analysis and architecture (proof of concept scope) | Proof of concept thread | `COMPARATIVE_ANALYSIS.md`, `ARCHITECTURE.md` | Done |
+| Proof of concept | Proof of concept thread (Codex wrote the module, Claude reviewed and tested) | `feature/texture-identification` | Done, waiting for review and integration |
+| Full implementation | Unassigned | `IMPLEMENTATION_PLAN.md` | Ready |

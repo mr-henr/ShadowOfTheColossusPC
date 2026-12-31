@@ -29,3 +29,18 @@ First preparation of the game from the disc: 26 min 32 s, with other work runnin
 
 - Internal resolutions above 1x. The 60 FPS pacing hides how much headroom is left.
 - The current replacement system with a `texture-map.json`, load times, outdoor areas and colossi.
+
+## Proof of concept, 2026-12-31: complete Sad Origami pack, synchronous loading
+
+Same PC and route, OpenGL, 1x, hidden window, one run each. Pauses count every gap between two new pictures from start to
+exit, loading screens included, so they are not comparable with the table above. The game read the pack from a hard disk.
+
+| Run | Pauses over 50 / 100 / 500 ms | Longest | Peak working set |
+| --- | --- | --- | --- |
+| Official v1.2.46, no pack | 36 / 2 / 0 | 267 ms | 592 MB |
+| This branch, no pack | 20 / 2 / 0 | 267 ms | 588 MB |
+| This branch, no pack, key log on | 35 / 2 / 0 | 283 ms | 588 MB |
+| This branch, complete pack, key log on | 66 / 17 / 6 | 3,894 ms | 2,860 MB |
+
+The first two runs stopped at vblank 7600 and the last two at 9000. The runs at 3x shared the PC with PCSX2, so their
+times are not reported. The cost of the pack at higher resolutions is not measured.

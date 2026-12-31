@@ -24,6 +24,7 @@
 #include "sotc_shadow_volume.h"
 #include "sotc_button_prompts.h"
 #include "sotc_texture_mods.h"
+#include "sotc_pcsx2_textures.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/desktop_input.h"
@@ -876,6 +877,64 @@ namespace sotc_native
         return true;
     }
 
+    namespace pcsx2 = sotc_pcsx2_textures;
+
+    std::optional<pcsx2::Key> pcsx2Key(const TexSource &src)
+    {
+        if (!src.psm)
+            return pcsx2::makeKey(0, src.width, src.height, src.pixels.data(), nullptr);
+        if (src.pixels.empty())
+            return std::nullopt;
+        TexSource indexed = src;
+        indexed.levels = 1;
+        for (uint32_t i = 0; i < 256; ++i)
+            indexed.palette[i] = i;
+        std::vector<uint8_t> pixels;
+        uint32_t levels;
+        if (!decodeTexture(indexed, pixels, levels))
+            return std::nullopt;
+        for (size_t i = 0; i < pixels.size() / 4; ++i)
+            pixels[i] = pixels[i * 4];
+        return pcsx2::makeKey(src.psm, src.width, src.height, pixels.data(), src.palette);
+    }
+
+    void logTextureKey(const std::filesystem::path &path, uint64_t nativeKey, pcsx2::Key id,
+                       const TexSource &src, const char *result, const std::filesystem::path &file)
+    {
+        static std::mutex mutex;
+        std::lock_guard lock(mutex);
+        static std::unordered_set<pcsx2::Key, pcsx2::KeyHash> seen;
+        static std::ofstream log(path, std::ios::app | std::ios::ate);
+        if (!log || !seen.insert(id).second)
+            return;
+        if (log.tellp() == 0)
+            log << "native_key,pcsx2_name,width,height,psm,levels,result,file,palette\n";
+        char hex[17];
+        std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(nativeKey));
+        log << hex << ',' << pcsx2::formatName(id) << ',' << src.width << ',' << src.height << ','
+            << src.psm << ',' << src.levels << ',' << result << ',';
+        const auto name = file.generic_u8string();
+        const bool quote = name.find_first_of(u8",\"\r\n") != name.npos;
+        if (quote)
+            log.put('"');
+        for (char8_t c : name)
+        {
+            if (c == '"')
+                log.put('"');
+            log.put(static_cast<char>(c));
+        }
+        if (quote)
+            log.put('"');
+        log.put(',');
+        if (src.psm == 0x14)
+            for (unsigned i = 0; i < 16; ++i)
+            {
+                std::snprintf(hex, sizeof(hex), "%08x", src.palette[i]);
+                log << (i ? " " : "") << hex;
+            }
+        log << std::endl;
+    }
+
     constexpr uint64_t kIntroHorizonTexture = 0x070b7c1a38d90d75ull;
     constexpr uint64_t kIntroCreditAtlas = 0x06073ad517c34abdull;
     // Separate from the content hashes used by decodedTexture.
@@ -1093,7 +1152,50 @@ namespace sotc_native
             static const bool mipmaps = std::getenv("SOTC_NATIVE_NOMIPS") == nullptr;
             const auto applyReplacement = [&]
             {
-                return replace && sotc_texture_mods::loadReplacement(replacementDir, key, width, height, mipmaps, texture);
+                namespace mods = sotc_texture_mods;
+                bool loaded = replace && mods::loadReplacement(replacementDir, key, width, height, mipmaps, texture);
+                static const auto logPath = mods::directory("SOTC_TEXTURE_KEY_LOG");
+                if ((!replace || loaded) && logPath.empty())
+                    return loaded;
+                if (compare || buttonAtlas)
+                    return false;
+                try
+                {
+                    static const bool mapped = !mods::directory("SOTC_TEXTURE_MOD_MAP").empty();
+                    if (mapped && logPath.empty())
+                        return loaded;
+                    const auto id = pcsx2Key(*src);
+                    if (!id)
+                        return loaded;
+                    const char *result = loaded ? "native" : (replace ? "no_match" : "original");
+                    std::filesystem::path file;
+                    if (replace && !loaded && !mapped)
+                    {
+                        static const auto index = [&] {
+                            auto pack = pcsx2::buildIndex(replacementDir);
+                            std::fprintf(stderr, "[sotc:textures] PCSX2 pack: %zu files, %zu duplicates, %zu ignored names\n",
+                                         pack.files.size(), pack.duplicates, pack.ignored);
+                            return pack;
+                        }();
+                        if (const auto match = index.files.find(*id); match != index.files.end())
+                        {
+                            file = match->second;
+                            const auto path = mods::mappedImage(replacementDir, file);
+                            if (!path.empty())
+                                loaded = pcsx2::extension(file.extension().string(), ".png")
+                                    ? mods::load(path, width, height, mipmaps, texture, true)
+                                    : mods::loadDds(path, width, height, mipmaps, texture, true);
+                            result = loaded ? "replaced" : "load_failed";
+                        }
+                    }
+                    if (!logPath.empty())
+                        logTextureKey(logPath, key, *id, *src, result, file);
+                }
+                catch (const std::exception &)
+                {
+                    // Identification and logging must not invalidate a native replacement.
+                }
+                return loaded;
             };
             const auto prepareRepeatRegion = [&]
             {

@@ -2,6 +2,22 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2026-12-31: phase 3, proof of concept
+
+- **Goal:** load a PCSX2 pack without dumps or a map, by computing each PCSX2 name while the game runs.
+- **Findings:** it works. PCSX2 v2.8.2 and the port agree on 573 of 578 names on the same route. Loading stutters and
+  memory use are the next problems, not identification.
+- **Files and functions:** `game/overrides/sotc_pcsx2_textures.h`; `pcsx2Key`, `logTextureKey` and `applyReplacement` in
+  `sotc_native.cpp`; `tests/native/pcsx2_textures.cpp`.
+- **How to run:** set `SOTC_TEXTURE_MOD_DIR` to the pack's folder and leave `SOTC_TEXTURE_MOD_MAP` unset.
+  `SOTC_TEXTURE_KEY_LOG=<file.csv>` lists every texture seen, its PCSX2 name and the result.
+- **Local tools:** `research/poc` in the workspace: `build.sh` compiles only `sotc_native.cpp`, `run_game.py` runs the
+  route and takes screenshots, `run_pcsx2.py` does the same with the portable PCSX2 in `tools/pcsx2`, and
+  `compare_pcsx2.py` compares names.
+- **Tests and results:** `TEST_REPORT.md`, `COMPATIBILITY_REPORT.md` and `BENCHMARKS.md`.
+- **Problems:** `KNOWN_ISSUES.md`.
+- **Next steps:** `IMPLEMENTATION_PLAN.md`. Start with asynchronous loading and compressed uploads.
+
 ## 2026-12-31: phase 0, preparation
 
 - **Goal:** tools, fork, documentation, baseline build and benchmark.
