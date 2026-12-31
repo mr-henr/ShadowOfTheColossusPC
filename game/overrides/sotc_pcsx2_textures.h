@@ -100,8 +100,9 @@ namespace sotc_pcsx2_textures
         else if (digits != 8)
             return std::nullopt;
 
+        // The port's textures never use TEXA, the bits above TCC.
         const auto full = fullSize(key.bits);
-        if (full.width > 1024 || full.height > 1024)
+        if (key.bits >> 15 || full.width > 1024 || full.height > 1024)
             return std::nullopt;
         const auto r = name.rfind("-r");
         if (r != name.npos)
@@ -114,14 +115,14 @@ namespace sotc_pcsx2_textures
             if (!right)
             {
                 // A Y-only clamp starting at zero uses GS block hashing.
-                if (!y || !bottom)
+                if (x || !y || !bottom)
                     return std::nullopt;
-                x = 0;
                 right = full.width;
             }
             if (!bottom)
             {
-                y = 0;
+                if (y)
+                    return std::nullopt;
                 bottom = full.height;
             }
             if (x >= right || y >= bottom || right > full.width || bottom > full.height)
@@ -215,13 +216,23 @@ namespace sotc_pcsx2_textures
                 hash = XXH3_64bits_digest(&state);
                 hashes.emplace_back(r, hash);
             }
-            if (hash == entry.key.texels && std::none_of(matches.begin(), matches.end(), [&](const Match &m) {
-                    return r.x < m.x + m.width && m.x < r.x + r.width &&
-                           r.y < m.y + m.height && m.y < r.y + r.height;
-                }))
+            if (hash == entry.key.texels)
                 matches.push_back({row.file, r.x, r.y, r.width, r.height});
         }
-        return matches;
+        // A region may end with the first row or column of the next one, read by
+        // the bilinear filter: sorted, the owner is pasted last. Any larger
+        // overlap is ambiguous and keeps the original texels.
+        std::sort(matches.begin(), matches.end(), [](const Match &a, const Match &b) {
+            return std::pair(a.y, a.x) < std::pair(b.y, b.x);
+        });
+        std::vector<Match> clear;
+        for (const auto &m : matches)
+            if (std::none_of(matches.begin(), matches.end(), [&](const Match &o) {
+                    return &o != &m && std::min(m.x + m.width, o.x + o.width) > std::max(m.x, o.x) + 1 &&
+                           std::min(m.y + m.height, o.y + o.height) > std::max(m.y, o.y) + 1;
+                }))
+                clear.push_back(m);
+        return clear;
     }
 
     inline bool writePackReport(const Index &index, const fs::path &path)

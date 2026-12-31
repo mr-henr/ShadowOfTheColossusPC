@@ -9,7 +9,10 @@ from pathlib import Path
 
 def rows(path):
     with path.open(encoding="utf-8-sig", newline="") as stream:
-        yield from csv.DictReader(stream)
+        for row in csv.DictReader(stream):
+            if None in row.values():
+                raise ValueError(f"Incomplete row in {path}: {next(iter(row.values()))}")
+            yield row
 
 
 def without_palette(name):
@@ -17,13 +20,16 @@ def without_palette(name):
     return (parts[0], parts[-1]) if len(parts) == 3 else None
 
 
-def native_map(logs):
-    """The port's texture-map.json: native ids of the files that replaced a texture."""
+def native_map(pack, logs):
+    """The port's texture-map.json: native ids of the files that replaced a whole texture."""
+    whole = {row["file"] for row in rows(pack) if row["kind"] in ("standard", "malformed")}
     textures = {}
     for log in logs:
         for row in rows(log):
-            if row["result"] == "replaced" and "|" not in row["file"]:
+            if row["result"] == "replaced" and row["file"] in whole:
                 textures.setdefault(row["native_key"], {row["file"]: None})[row["file"]] = None
+    if not textures:
+        raise ValueError("No replacements to map")
     if clash := [key for key, files in textures.items() if len(files) > 1]:
         raise ValueError(f"Native ids with more than one file: {', '.join(clash)}")
     return dict(version=2, serial="SCUS-97472", alpha="gs", textures={key: list(textures[key]) for key in sorted(textures)})
@@ -100,7 +106,7 @@ def main():
     args = parser.parse_args()
     try:
         summary, images = coverage(args.pack, args.logs, args.validated)
-        textures = native_map(args.logs) if args.map else None
+        textures = native_map(args.pack, args.logs) if args.map else None
     except (ValueError, KeyError, OSError, csv.Error) as error:
         parser.error(str(error))
     if args.json:

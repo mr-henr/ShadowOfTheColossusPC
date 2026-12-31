@@ -83,11 +83,17 @@ e.png,ok,frame
         self.assertEqual(summary["runtime"]["replaced"], 3)
 
     def test_map(self):
-        document = coverage.native_map([self.first, self.second])
+        header = self.first.read_text(encoding="utf-8").splitlines()[0]
+        region = self.write("region.csv", header + "\n9,sheet,4,4,19,1,replaced,c.png,0\n")
+        document = coverage.native_map(self.pack, [self.first, self.second, region])
         self.assertEqual(document, {"version": 2, "serial": "SCUS-97472", "alpha": "gs", "textures": {"6": ["a,1.png"]}})
         clash = self.write("clash.csv", self.second.read_text(encoding="utf-8") + "6,b,4,4,0,1,replaced,b.dds,0\n")
         with self.assertRaises(ValueError):
-            coverage.native_map([clash])
+            coverage.native_map(self.pack, [clash])
+        with self.assertRaises(ValueError):
+            coverage.native_map(self.pack, [region])
+        with self.assertRaises(ValueError):
+            coverage.coverage(self.pack, [self.write("cut.csv", header + "\n9,sheet,4")])
 
     def test_empty_pack(self):
         pack = self.write("empty.csv", "file,kind,name,status,kept\n")

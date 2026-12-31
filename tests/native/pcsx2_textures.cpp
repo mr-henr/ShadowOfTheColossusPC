@@ -22,7 +22,8 @@ namespace
         assert((parseEntry("a-b-r610050008a0080-00002214.png")->rect == Rect{128, 80, 10, 17}));
         assert((parseEntry("a-b-r400000-00001dd4.png")->rect == Rect{0, 0, 64, 128}));
         assert((parseEntry("a-r0004000200000000-00001100.png")->rect == Rect{0, 2, 16, 2}));
-        for (auto name : {"a-b-0000-02d4.png", "a-0000-0000.png", "a-b-0001-0014.png",
+        for (auto name : {"a-b-00008014.png", "a-r0000000100020000-00001100.png", "a-r0004000200000001-00001100.png",
+                          "a-b-0000-02d4.png", "a-0000-0000.png", "a-b-0001-0014.png",
                           "a-r-00001100.png", "a-r10000000000000000-00001100.png", "a-r2x2-00001100.png",
                           "a-r4000000000000-00001100.png", "a-r100000-00001100.png", "a-r110000-00001100.png",
                           "a-r20002-00001100.png", "a-r20003-00001100.png", "a-r0-00001100.png",
@@ -80,11 +81,11 @@ namespace
         for (size_t i = 0; i < sizeof(pixels); ++i)
             pixels[i] = i % 15;
         const auto key = makeKey(psm, 16, 16, pixels, palette);
-        const auto add = [&](char prefix, size_t x, const char *region, bool wrong) {
-            uint8_t raster[16];
+        const auto add = [&](char prefix, size_t x, const char *region, bool wrong, size_t width = 2) {
+            uint8_t raster[24];
             for (size_t y = 0; y < 2; ++y)
-                std::memcpy(raster + y * 2 * bytes, pixels + ((y + 3) * 16 + x) * bytes, 2 * bytes);
-            auto name = formatName({XXH3_64bits(raster, 4 * bytes) ^ wrong, key.palette, key.bits});
+                std::memcpy(raster + y * width * bytes, pixels + ((y + 3) * 16 + x) * bytes, width * bytes);
+            auto name = formatName({XXH3_64bits(raster, 2 * width * bytes) ^ wrong, key.palette, key.bits});
             name.insert(name.rfind('-'), region);
             const auto path = fs::path(std::string(1, prefix)) / (name + ".png");
             fs::create_directories(folder / path.parent_path());
@@ -93,9 +94,10 @@ namespace
         };
         add('a', 2, "-r5000300040002", true);
         const auto first = add('b', 2, "-r5000300040002", false);
-        add('c', 3, "-r5000300050003", false);
         add('d', 2, "-r5000300040002", false);
-        const auto last = add('e', 4, "-r5000300060004", false);
+        const auto last = add('c', 3, "-r5000300050003", false);
+        add('e', 8, "-r50003000b0008", false, 3);
+        add('f', 9, "-r50003000c0009", false, 3);
         const auto index = buildIndex(folder);
         assert(index.duplicates == 1);
         const auto matches = find(index, key, pixels);
