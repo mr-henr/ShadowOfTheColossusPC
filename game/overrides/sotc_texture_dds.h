@@ -1,6 +1,21 @@
 #pragma once
 
 #include "sotc_texture_bc7.h"
+#include "runtime/native_renderer.h"
+
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#endif
+#define STB_DXT_STATIC
+#define STB_DXT_IMPLEMENTATION
+#include "../../PS2Recomp/ps2xRuntime/third_party/stb_dxt/stb_dxt.h"
+#undef STB_DXT_IMPLEMENTATION
+#undef STB_DXT_STATIC
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
 
 #include <algorithm>
 #include <array>
@@ -150,7 +165,38 @@ namespace sotc_texture_mods::dds
         return pixels;
     }
 
-    inline bool decodeLevel(const uint8_t *encoded, const Header &header, uint32_t width, uint32_t height, uint8_t *out)
+    inline native_renderer::TextureFormat format(Compression compression)
+    {
+        using F = native_renderer::TextureFormat;
+        switch (compression)
+        {
+        case Compression::BC1: return F::Bc1;
+        case Compression::BC2: return F::Bc2;
+        case Compression::BC3: return F::Bc3;
+        case Compression::BC7: return F::Bc7;
+        }
+        return F::Rgba8;
+    }
+
+    inline void encodeLevel(const uint8_t *pixels, const Header &header, uint32_t width, uint32_t height, uint8_t *out)
+    {
+        for (uint32_t y = 0; y < height; y += 4)
+            for (uint32_t x = 0; x < width; x += 4)
+            {
+                alignas(4) uint8_t block[64];
+                for (unsigned i = 0; i < 16; ++i)
+                {
+                    const size_t row = std::min(y + i / 4, height - 1);
+                    const size_t col = std::min(x + i % 4, width - 1);
+                    std::memcpy(block + 4 * i, pixels + 4 * (row * width + col), 4);
+                }
+                stb_compress_dxt_block(out, block, header.compression == Compression::BC3, STB_DXT_NORMAL);
+                out += header.blockBytes();
+            }
+    }
+
+    inline bool decodeLevel(const uint8_t *encoded, const Header &header, uint32_t width, uint32_t height, uint8_t *out,
+                            native_renderer::TextureImage *bounds = nullptr)
     {
         for (uint32_t y = 0; y < height; y += 4)
             for (uint32_t x = 0; x < width; x += 4)
@@ -161,7 +207,17 @@ namespace sotc_texture_mods::dds
                 encoded += header.blockBytes();
                 const auto rows = std::min(4u, height - y), columns = std::min(4u, width - x);
                 for (uint32_t row = 0; row < rows; ++row)
-                    std::memcpy(out + (size_t(y + row) * width + x) * 4, pixels.data() + 4 * row, columns * 4);
+                {
+                    if (bounds)
+                        for (uint32_t col = 0; col < columns; ++col)
+                        {
+                            const auto alpha = pixels[4 * row + col][3];
+                            bounds->alphaMin = std::min(bounds->alphaMin, alpha);
+                            bounds->alphaMax = std::max(bounds->alphaMax, alpha);
+                        }
+                    if (out)
+                        std::memcpy(out + (size_t(y + row) * width + x) * 4, pixels.data() + 4 * row, columns * 4);
+                }
             }
         return true;
     }
