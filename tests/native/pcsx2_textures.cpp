@@ -16,7 +16,19 @@ namespace
         assert(parseName("1-0-00000013.dds"));
         assert(formatName(indexed) == "a-b-00000014");
         assert(formatName(direct) == "ffffffffffffffff-00000400");
-        for (auto name : {"a-b-0000-0014.png", "a-b-00000014-r1.dds", "a-b-00000014.png.bak",
+        assert(parseName("a-b-0000-0014.png") == indexed);
+        assert(parseName("a-b-0000-7994.png") == parseName("a-b-00001994.png"));
+        assert(parseName("a-b-0000-2813.dds") == parseName("a-b-00002813.png"));
+        assert((parseEntry("a-b-r610050008a0080-00002214.png")->rect == Rect{128, 80, 10, 17}));
+        assert((parseEntry("a-b-r400000-00001dd4.png")->rect == Rect{0, 0, 64, 128}));
+        assert((parseEntry("a-r0004000200000000-00001100.png")->rect == Rect{0, 2, 16, 2}));
+        for (auto name : {"a-b-0000-02d4.png", "a-0000-0000.png", "a-b-0001-0014.png",
+                          "a-r-00001100.png", "a-r10000000000000000-00001100.png", "a-r2x2-00001100.png",
+                          "a-r4000000000000-00001100.png", "a-r100000-00001100.png", "a-r110000-00001100.png",
+                          "a-r20002-00001100.png", "a-r20003-00001100.png", "a-r0-00001100.png",
+                          "a-b-r20000-00001100.png", "a-r20000-00001114.png"})
+            assert(!parseEntry(name));
+        for (auto name : {"a-b-00000014-r1.dds", "a-b-00000014.png.bak",
                           "a-b-00000014x.png", "a-00000013.png", "a-00000014.png", "a-b-00000000.png",
                           "a-00000001.png", "a-0000000.png", "a-000000000.png", "a-00000000.jpg",
                           "a--00000013.png", "-00000000.png", "g-00000000.png", "1-0000000g.png",
@@ -32,6 +44,72 @@ namespace
         assert(index.files.size() == 2 && index.duplicates == 1 && index.ignored == 2);
         assert(index.files.at(indexed) == fs::path("Mods/sub/0a-B-00004014.DDS"));
         assert(buildIndex(folder / "missing").files.empty());
+    }
+
+    void checkReport(const fs::path &folder)
+    {
+        fs::create_directories(folder / "A,1");
+        for (auto name : {"A,1/a-b-0000-3994.png", "A,1/c-d-00001994.dds", "a-b-00001994.png",
+                          "c-d-0000-3994.png", "e-f-0000-3994.dds", "1-2-rA0000-00001113.dds",
+                          "1-2-r0a0000-00001113.png", "bad.png"})
+            assert(std::ofstream(folder / name));
+        const auto index = buildIndex(folder);
+        assert(index.malformed == 3 && index.regions == 2 && index.duplicates == 3 && index.ignored == 1);
+        assert(index.files.at({10, 11, 0x1994}) == "a-b-00001994.png");
+        assert(index.files.at({12, 13, 0x1994}) == fs::path("A,1/c-d-00001994.dds"));
+        assert(index.files.at({14, 15, 0x1994}) == "e-f-0000-3994.dds");
+        assert(hasOtherPalette(index, {10, 12, 0x1994}));
+        assert(!hasOtherPalette(index, {10, 11, 0x1994}));
+        assert(!hasOtherPalette(index, {10, 12, 0x1993}));
+        assert(writePackReport(index, folder / "pack.csv"));
+        std::ifstream input(folder / "pack.csv");
+        std::ostringstream data;
+        data << input.rdbuf();
+        const auto csv = data.str();
+        assert(csv.starts_with("file,kind,name,status,kept\n"));
+        assert(csv.find("\"A,1/a-b-0000-3994.png\",malformed,a-b-00001994,duplicate,a-b-00001994.png\n") != csv.npos);
+        assert(csv.find("c-d-0000-3994.png,malformed,c-d-00001994,duplicate,\"A,1/c-d-00001994.dds\"\n") != csv.npos);
+        assert(csv.find("a-b-00001994.png,standard,a-b-00001994,indexed,\n") != csv.npos);
+        assert(csv.find(",region,1-2-ra0000-00001113,indexed,\n") != csv.npos);
+        assert(csv.find("bad.png,,,ignored,\n") != csv.npos);
+    }
+
+    void checkRegions(const fs::path &folder, uint32_t psm)
+    {
+        fs::create_directories(folder);
+        uint32_t palette[256]{};
+        uint8_t pixels[16 * 16 * 4]{};
+        const size_t bytes = psm ? 1 : 4;
+        for (size_t i = 0; i < sizeof(pixels); ++i)
+            pixels[i] = i % 15;
+        const auto key = makeKey(psm, 16, 16, pixels, palette);
+        const auto add = [&](char prefix, size_t x, const char *region, bool wrong) {
+            uint8_t raster[16];
+            for (size_t y = 0; y < 2; ++y)
+                std::memcpy(raster + y * 2 * bytes, pixels + ((y + 3) * 16 + x) * bytes, 2 * bytes);
+            auto name = formatName({XXH3_64bits(raster, 4 * bytes) ^ wrong, key.palette, key.bits});
+            name.insert(name.rfind('-'), region);
+            const auto path = fs::path(std::string(1, prefix)) / (name + ".png");
+            fs::create_directories(folder / path.parent_path());
+            assert(std::ofstream(folder / path));
+            return path;
+        };
+        add('a', 2, "-r5000300040002", true);
+        const auto first = add('b', 2, "-r5000300040002", false);
+        add('c', 3, "-r5000300050003", false);
+        add('d', 2, "-r5000300040002", false);
+        const auto last = add('e', 4, "-r5000300060004", false);
+        const auto index = buildIndex(folder);
+        assert(index.duplicates == 1);
+        const auto matches = find(index, key, pixels);
+        assert(matches.size() == 2 && matches[0].file == first && matches[1].file == last);
+        assert(matches[0].x == 2 && matches[0].y == 3 && matches[0].width == 2 && matches[0].height == 2);
+        assert(find(index, {key.texels, key.palette ^ 1, key.bits}, pixels).empty());
+        const auto file = formatName(key) + ".dds";
+        assert(std::ofstream(folder / file));
+        const auto full = find(buildIndex(folder), key, pixels);
+        assert(full.size() == 1 && full[0].file == file && !full[0].x && !full[0].y);
+        assert(full[0].width == 16 && full[0].height == 16);
     }
 
     void checkHashes()
@@ -123,6 +201,9 @@ int main(int argc, char **argv)
 {
     assert(argc == 2 || argc == 3);
     checkNames(argv[1]);
+    checkReport(fs::path(argv[1]) / "report");
+    for (uint32_t psm : {0u, 0x13u, 0x14u})
+        checkRegions(fs::path(argv[1]) / std::to_string(psm), psm);
     checkHashes();
     if (argc == 3)
         checkReferenceVectors(argv[2]);
