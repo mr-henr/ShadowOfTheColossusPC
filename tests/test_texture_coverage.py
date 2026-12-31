@@ -21,7 +21,7 @@ copy.png,malformed,a,duplicate,"a,1.png"
 b.dds,malformed,b,indexed,
 c.png,region,c,indexed,
 d.png,region,d,indexed,
-e.png,standard,e,indexed,
+e.png,standard,color-1-00000013,indexed,
 bad.png,,,ignored,
 """)
         header = "native_key,pcsx2_name,width,height,psm,levels,result,file,palette\n"
@@ -29,11 +29,11 @@ bad.png,,,ignored,
 2,b,4,4,19,1,original,,0
 3,sheet,4,4,19,1,replaced,c.png|d.png,0
 4,absent,4,4,0,1,no_match,,0
-5,color,4,4,19,1,other_palette,,0
+5,color-2-00000013,4,4,19,1,no_match,,0
 """)
         self.second = self.write("second.csv", header + """6,a,4,4,0,1,replaced,"a,1.png",0
-7,e,4,4,0,1,load_failed,e.png,0
-8,color,4,4,19,1,no_match,,0
+7,color-1-00000013,4,4,0,1,load_failed,e.png,0
+8,color-2-00000013,4,4,19,1,no_match,,0
 """)
         self.visual = self.write("validated.csv", """file,verdict,evidence
 "a,1.png",ok,frame
@@ -81,6 +81,13 @@ e.png,ok,frame
         summary, _ = coverage.coverage(self.pack, [self.first, self.second, self.first])
         self.assertEqual(summary["proven"], {"files": 0, "total": 5})
         self.assertEqual(summary["runtime"]["replaced"], 3)
+
+    def test_map(self):
+        document = coverage.native_map([self.first, self.second])
+        self.assertEqual(document, {"version": 2, "serial": "SCUS-97472", "alpha": "gs", "textures": {"6": ["a,1.png"]}})
+        clash = self.write("clash.csv", self.second.read_text(encoding="utf-8") + "6,b,4,4,0,1,replaced,b.dds,0\n")
+        with self.assertRaises(ValueError):
+            coverage.native_map([clash])
 
     def test_empty_pack(self):
         pack = self.write("empty.csv", "file,kind,name,status,kept\n")

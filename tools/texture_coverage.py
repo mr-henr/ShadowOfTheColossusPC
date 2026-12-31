@@ -12,10 +12,28 @@ def rows(path):
         yield from csv.DictReader(stream)
 
 
+def without_palette(name):
+    parts = name.split("-")
+    return (parts[0], parts[-1]) if len(parts) == 3 else None
+
+
+def native_map(logs):
+    """The port's texture-map.json: native ids of the files that replaced a texture."""
+    textures = {}
+    for log in logs:
+        for row in rows(log):
+            if row["result"] == "replaced" and "|" not in row["file"]:
+                textures.setdefault(row["native_key"], {row["file"]: None})[row["file"]] = None
+    if clash := [key for key, files in textures.items() if len(files) > 1]:
+        raise ValueError(f"Native ids with more than one file: {', '.join(clash)}")
+    return dict(version=2, serial="SCUS-97472", alpha="gs", textures={key: list(textures[key]) for key in sorted(textures)})
+
+
 def coverage(pack, logs, validated=None):
     images = list(rows(pack))
     indexed = {row["file"]: row for row in images if row["status"] == "indexed"}
     names = {row["name"]: file for file, row in indexed.items() if row["kind"] != "region"}
+    images_of = {without_palette(name) for name in names} - {None}
     kinds = Counter(row["kind"] for row in images if row["status"] != "ignored")
     status = Counter(row["status"] for row in images)
     outcomes = {}
@@ -28,7 +46,7 @@ def coverage(pack, logs, validated=None):
             if name in names:
                 files.add(names[name])
             # A match in any run takes precedence over misses in other runs.
-            rank = 2 if files else int(result == "other_palette")
+            rank = 2 if files else int(without_palette(name) in images_of)
             textures[name] = max(textures.get(name, 0), rank)
             for file in files:
                 outcomes.setdefault(file, "seen")
@@ -78,13 +96,17 @@ def main():
     parser.add_argument("--validated", type=Path)
     parser.add_argument("--json", type=Path)
     parser.add_argument("--csv", type=Path)
+    parser.add_argument("--map", type=Path, help="write a texture-map.json of the replacements the game made")
     args = parser.parse_args()
     try:
         summary, images = coverage(args.pack, args.logs, args.validated)
+        textures = native_map(args.logs) if args.map else None
     except (ValueError, KeyError, OSError, csv.Error) as error:
         parser.error(str(error))
     if args.json:
         args.json.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if args.map:
+        args.map.write_text(json.dumps(textures, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if args.csv:
         with args.csv.open("w", encoding="utf-8", newline="") as stream:
             fields = ("file", "kind", "name", "status", "seen", "result", "validated")

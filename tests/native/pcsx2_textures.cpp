@@ -58,9 +58,6 @@ namespace
         assert(index.files.at({10, 11, 0x1994}) == "a-b-00001994.png");
         assert(index.files.at({12, 13, 0x1994}) == fs::path("A,1/c-d-00001994.dds"));
         assert(index.files.at({14, 15, 0x1994}) == "e-f-0000-3994.dds");
-        assert(hasOtherPalette(index, {10, 12, 0x1994}));
-        assert(!hasOtherPalette(index, {10, 11, 0x1994}));
-        assert(!hasOtherPalette(index, {10, 12, 0x1993}));
         assert(writePackReport(index, folder / "pack.csv"));
         std::ifstream input(folder / "pack.csv");
         std::ostringstream data;

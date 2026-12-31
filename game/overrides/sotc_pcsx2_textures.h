@@ -172,16 +172,9 @@ namespace sotc_pcsx2_textures
     {
         std::unordered_map<Key, fs::path, KeyHash> files;
         std::unordered_map<Key, std::vector<size_t>, KeyHash> groups;
-        std::unordered_multimap<Key, uint64_t, KeyHash> palettes;
         std::vector<PackRow> rows;
         size_t duplicates = 0, ignored = 0, malformed = 0, regions = 0;
     };
-
-    inline bool hasOtherPalette(const Index &index, const Key &key)
-    {
-        const auto [first, last] = index.palettes.equal_range({key.texels, 0, key.bits});
-        return std::any_of(first, last, [&](const auto &item) { return item.second != key.palette; });
-    }
 
     struct Match
     {
@@ -348,11 +341,7 @@ namespace sotc_pcsx2_textures
                     const auto &key = row.entry->key;
                     const auto [it, inserted] = winners.emplace(key, i);
                     if (inserted)
-                    {
                         index.files.emplace(key, row.file);
-                        if (key.bits & 63)
-                            index.palettes.emplace(Key{key.texels, 0, key.bits}, key.palette);
-                    }
                     else
                     {
                         row.kept = it->second;
