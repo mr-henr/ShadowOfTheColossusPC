@@ -60,6 +60,19 @@ namespace native_renderer::detail
         using namespace vulkan_shaders;
 
         constexpr VkFormat kColorFormat = VK_FORMAT_R8G8B8A8_UNORM;
+        VkFormat textureFormat(TextureFormat format)
+        {
+            switch (format)
+            {
+            case TextureFormat::Rgba8: return kColorFormat;
+            case TextureFormat::Bc1: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+            case TextureFormat::Bc2: return VK_FORMAT_BC2_UNORM_BLOCK;
+            case TextureFormat::Bc3: return VK_FORMAT_BC3_UNORM_BLOCK;
+            case TextureFormat::Bc7: return VK_FORMAT_BC7_UNORM_BLOCK;
+            }
+            return VK_FORMAT_UNDEFINED;
+        }
+
         constexpr VkImageUsageFlags kShadowMaskUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         constexpr uint64_t kUnusedFrames = 1800;
 #if defined(__ANDROID__)
@@ -193,6 +206,7 @@ namespace native_renderer::detail
 
             std::array<VkDescriptorSet, 4> sets{};
             TextureAlphaRanges alpha;
+            bool drawn = false;
             uint64_t descriptorFrame = 0;
             uint64_t used = 0;
             PersistentTextureSets *persistentSets = nullptr;
@@ -538,7 +552,7 @@ namespace native_renderer::detail
             bool cacheEvictionDue(uint32_t offset = 0) const
             {
                 const uint64_t frame = m_frame + offset;
-                return frame >= kUnusedFrames && frame % 256 == 0;
+                return (frame >= kUnusedFrames && frame % 256 == 0) || (frame % 16 == 0 && m_textureBudget && m_textureUse.resident > m_textureBudget);
             }
             ~VulkanBackend() override;
             bool initialize(const ContextOptions &options, std::string &error);
@@ -557,6 +571,18 @@ namespace native_renderer::detail
                                    const uint32_t *indices, uint32_t indexCount) override;
             uint32_t framePalette(const float *qwords, uint32_t count) override;
             void rewriteFramePalette(uint32_t handle, const float *qwords, uint32_t count) override;
+            bool supportsTextureFormat(TextureFormat format) override
+            {
+                if (format == TextureFormat::Rgba8)
+                    return true;
+                const VkFormat vk = textureFormat(format);
+                return m_context.features.textureCompressionBC && vk != VK_FORMAT_UNDEFINED &&
+                       m_context.supportsFormat(vk, VK_IMAGE_TILING_OPTIMAL, VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                                VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT);
+            }
+            bool uploadTextureImage(uint64_t id, TextureImage &&image) override;
+            TextureUse textureUse() override { return m_textureUse; }
+            void setTextureBudget(uint64_t bytes) override { m_textureBudget = bytes; }
             void uploadTexture(uint64_t id, uint32_t width, uint32_t height, const uint8_t *pixels, uint32_t levels) override;
             void draw(uint64_t id, const float clip[16], const DrawState &state, float nearClip) override;
 #if defined(SOTC_DESKTOP_VULKAN_WORKER)
@@ -644,7 +670,9 @@ namespace native_renderer::detail
             VkResult createTexturePool(uint32_t capacity, VkDescriptorPool &pool);
             bool ensureTexturePool(size_t sets);
             bool initializePersistentTextureSets();
-            bool queueTexture(std::shared_ptr<Texture> texture, VkExtent2D extent, const uint8_t *pixels, uint32_t levels);
+            bool queueTexture(std::shared_ptr<Texture> texture, VkExtent2D extent, const uint8_t *pixels, uint32_t levels,
+                              const TextureImage *image = nullptr);
+            bool replaceTexture(uint64_t id, VkExtent2D extent, const uint8_t *pixels, uint32_t levels, const TextureImage *image);
             void recordUploads();
             bool submitCommands();
             bool retireGeometry(AlphaProfile *profile = nullptr);
@@ -770,6 +798,8 @@ namespace native_renderer::detail
             float m_softShadowStrength = 0.0f;
             ScreenCopyPlan m_copyPlan{false, 0.0f, 0.0f, 0.0f};
             uint64_t m_frame = 1;
+            uint64_t m_textureBudget = 0;
+            TextureUse m_textureUse;
             uint32_t m_diagnostics = 0;
             bool m_hold = false, m_skipNext = false, m_deviceFailed = false;
             std::string m_error;
@@ -1879,8 +1909,11 @@ namespace native_renderer::detail
                 m_frameMeshes.erase(id);
         }
 
-        bool VulkanBackend::queueTexture(std::shared_ptr<Texture> texture, VkExtent2D extent, const uint8_t *pixels, uint32_t levels)
+        bool VulkanBackend::queueTexture(std::shared_ptr<Texture> texture, VkExtent2D extent, const uint8_t *pixels, uint32_t levels,
+                                         const TextureImage *image)
         {
+            const TextureFormat format = image ? image->format : TextureFormat::Rgba8;
+            const bool compressed = format != TextureFormat::Rgba8;
             uint32_t maxLevels = 1;
             for (uint32_t dimension = std::max(extent.width, extent.height); dimension > 1; dimension /= 2)
                 ++maxLevels;
@@ -1895,11 +1928,13 @@ namespace native_renderer::detail
             for (uint32_t level = 0, w = extent.width, h = extent.height; level < levels; ++level)
             {
                 VkBufferImageCopy region{};
+                if (compressed)
+                    bytes = (bytes + 15) & ~VkDeviceSize(15);
                 region.bufferOffset = bytes;
                 region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1};
                 region.imageExtent = {w, h, 1};
                 upload.regions.push_back(region);
-                bytes += static_cast<VkDeviceSize>(w) * h * 4u;
+                bytes += textureLevelBytes(format, w, h);
                 w = std::max(w / 2u, 1u);
                 h = std::max(h / 2u, 1u);
             }
@@ -1918,7 +1953,7 @@ namespace native_renderer::detail
                 timing->bytes += bytes;
             }
             const uint64_t imageStart = timing ? ps2_stats::nowUs() : 0;
-            const auto imageResult = upload.texture->create(extent, kColorFormat, levels,
+            const auto imageResult = upload.texture->create(extent, textureFormat(format), levels,
                                                           VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                                           VK_IMAGE_ASPECT_COLOR_BIT);
             if (timing)
@@ -1927,7 +1962,7 @@ namespace native_renderer::detail
                 return false;
 
             const uint64_t stagingStart = timing ? ps2_stats::nowUs() : 0;
-            const auto stagingResult = m_uploadArena.allocate(bytes, upload.source);
+            const auto stagingResult = m_uploadArena.allocate(bytes, upload.source, compressed ? 16 : 0);
             if (timing)
                 timing->stagingUs += ps2_stats::nowUs() - stagingStart;
             if (!check(stagingResult, "allocate geometry texture staging slice"))
@@ -1936,11 +1971,26 @@ namespace native_renderer::detail
                 region.bufferOffset += upload.source.offset;
 
             const uint64_t copyStart = timing ? ps2_stats::nowUs() : 0;
-            std::memcpy(upload.source.storage->data + upload.source.offset, pixels, static_cast<size_t>(bytes));
+            auto *data = upload.source.storage->data;
+            // A single BC1 block leaves eight bytes of padding before the next mip.
+            if (compressed && bytes != image->bytes.size())
+            {
+                for (const auto &region : upload.regions)
+                {
+                    const auto size = textureLevelBytes(format, region.imageExtent.width, region.imageExtent.height);
+                    std::memcpy(data + region.bufferOffset, pixels, static_cast<size_t>(size));
+                    pixels += size;
+                }
+            }
+            else
+                std::memcpy(data + upload.source.offset, pixels, static_cast<size_t>(bytes));
             upload.source.storage->dirty = true;
             const size_t baseBytes = static_cast<size_t>(extent.width) * extent.height * 4u;
             const uint64_t alphaStart = timing ? ps2_stats::nowUs() : 0;
-            upload.texture->alpha = textureAlphaRanges(pixels, baseBytes, static_cast<size_t>(bytes));
+            if (image)
+                upload.texture->alpha = {{image->baseAlphaMin, image->baseAlphaMax}, {image->alphaMin, image->alphaMax}};
+            else
+                upload.texture->alpha = textureAlphaRanges(pixels, baseBytes, static_cast<size_t>(bytes));
             if (timing)
             {
                 timing->copyUs += alphaStart - copyStart;
@@ -1953,30 +2003,47 @@ namespace native_renderer::detail
 
         void VulkanBackend::uploadTexture(uint64_t id, uint32_t width, uint32_t height, const uint8_t *pixels, uint32_t levels)
         {
+            replaceTexture(id, {width, height}, pixels, std::max(1u, levels), nullptr);
+        }
+
+        bool VulkanBackend::uploadTextureImage(uint64_t id, TextureImage &&image)
+        {
+            if (!supportsTextureFormat(image.format) || !validTextureImage(image, m_context.properties.limits.maxImageDimension2D))
+                return false;
+            return replaceTexture(id, {image.width, image.height}, image.bytes.data(), image.levels, &image);
+        }
+
+        bool VulkanBackend::replaceTexture(uint64_t id, VkExtent2D extent, const uint8_t *pixels, uint32_t levels, const TextureImage *image)
+        {
             if (!id || m_deviceFailed)
-                return;
+                return false;
             const auto old = m_textures.find(id);
-            if (m_geometryInFlight && old != m_textures.end())
-                m_replacedTextures.push_back(old->second);
 #if defined(__ANDROID__)
             const auto previousBytes = old != m_textures.end() ? old->second->allocationBytes() : 0;
 #endif
             auto texture = std::make_shared<Texture>(m_context);
-            if (queueTexture(texture, {width, height}, pixels, std::max(1u, levels)))
+            const bool queued = queueTexture(texture, extent, pixels, levels, image);
+            if (!queued && image)
+                return false;
+            if (m_geometryInFlight && old != m_textures.end())
+                m_replacedTextures.push_back(old->second);
+            if (queued)
             {
                 [[maybe_unused]] const auto cached = m_textures.insert_or_assign(id, std::move(texture)).first;
 #if defined(__ANDROID__)
                 // The allocation accounts for every mip, including driver padding.
                 m_androidTextureCache.replace(previousBytes, cached->second->allocationBytes());
 #endif
+                return true;
             }
-            else if (old != m_textures.end())
+            if (old != m_textures.end())
             {
 #if defined(__ANDROID__)
                 m_androidTextureCache.replace(previousBytes, 0);
 #endif
                 m_textures.erase(old);
             }
+            return false;
         }
 
         void VulkanBackend::recordUploads()
@@ -2371,6 +2438,7 @@ namespace native_renderer::detail
                         }
                     }
                     texture->used = m_frame;
+                    texture->drawn = true;
                     if (!textureSet(*texture, textureMode == kTextureModel ? state.clamp & 3u : 0u, set))
                         return false;
                 }
@@ -3403,7 +3471,43 @@ namespace native_renderer::detail
 
         void VulkanBackend::evictUnused()
         {
-            if (!cacheEvictionDue())
+            if (m_frame % 16 != 0)
+                return;
+            constexpr uint64_t kBudgetAge = 120;
+            // Decided from the figures before this refresh: the desktop worker
+            // predicted this pass from them, and waits for a predicted one only.
+            const bool due = cacheEvictionDue();
+            if (m_textureBudget)
+            {
+                m_textureUse = {0, 0, m_textureUse.sample + 1};
+                for (const auto &[id, texture] : m_textures)
+                {
+                    const auto bytes = texture->allocationBytes();
+                    m_textureUse.resident += bytes;
+                    if (texture->drawn && m_frame - texture->used < kBudgetAge)
+                        m_textureUse.recent += bytes;
+                }
+            }
+            if (!due)
+                return;
+            if (m_textureBudget && m_textureUse.resident > m_textureBudget)
+            {
+                std::vector<std::pair<uint64_t, uint64_t>> candidates;
+                for (const auto &[id, texture] : m_textures)
+                    if (m_frame - texture->used >= kBudgetAge)
+                        candidates.emplace_back(texture->used, id);
+                std::sort(candidates.begin(), candidates.end());
+                for (const auto &candidate : candidates)
+                {
+                    if (m_textureUse.resident <= m_textureBudget - m_textureBudget / 8)
+                        break;
+                    const auto it = m_textures.find(candidate.second);
+                    m_textureUse.resident -= it->second->allocationBytes();
+                    releaseCachedTexture(it->second);
+                    m_textures.erase(it);
+                }
+            }
+            if (m_frame < kUnusedFrames || m_frame % 256 != 0)
                 return;
             const uint64_t before = m_frame - kUnusedFrames;
             const auto sweep = [before](auto &cache, auto used, auto release) {
