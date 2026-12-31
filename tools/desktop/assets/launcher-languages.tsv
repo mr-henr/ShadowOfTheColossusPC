@@ -301,7 +301,6 @@ Texturas	Textures	Texturas	テクスチャ
 Mods de textura	Texture mods	Mods de texturas	テクスチャ MOD
 Pacote de texturas	Texture pack	Paquete de texturas	テクスチャパック
 Selecionar pasta…	Select folder…	Seleccionar carpeta…	フォルダーを選択…
-Desativar pacote	Disable pack	Desactivar paquete	パックを無効にする
 Criar um mod	Create a mod	Crear un mod	MOD を作成する
 Exporte os PNGs originais, edite as imagens e mantenha os nomes e a proporção. Cada sessão exporta até 512 MiB.	Export the original PNGs, edit them, and keep their filenames and aspect ratios. Each session can export up to 512 MiB.	Exporta los PNG originales, edítalos y conserva sus nombres y proporciones. Cada sesión puede exportar hasta 512 MiB.	元の PNG を書き出して画像を変更し、ファイルの ID と画像の比率を維持してください。1 回のプレイで 512 MiB まで書き出せます。
 Exportar texturas durante o jogo	Export textures during gameplay	Exportar texturas mientras juegas	プレイ中にテクスチャを書き出す
@@ -397,7 +396,6 @@ Botões e direcionais	Buttons and D-pad	Botones y cruceta	ボタンと方向キ�
 Menus	Menus	Menús	メニュー
 F1 ou Select + Start abre o menu. F3 ou L3 + R3 abre a confirmação para fechar o jogo.	F1 or Select + Start opens the menu. F3 or L3 + R3 asks before closing the game.	F1 o Select + Start abre el menú. F3 o L3 + R3 pide confirmación para cerrar el juego.	F1 または Select + Start でメニューを開きます。F3 または L3 + R3 で終了を確認します。
 Mapeamento personalizado removido. O jogo usará o automático, quando disponível.	Custom mapping removed. The game will use the automatic mapping when available.	Asignación personalizada eliminada. El juego usará la automática cuando esté disponible.	カスタム割り当てを削除しました。利用可能な場合は自動割り当てを使用します。
-Na edição USA, selecione a pasta do pacote. Para pacotes do PCSX2, use um texture-map.json pronto ou faça o pareamento com os PNGs originais das duas versões. As mudanças valem na próxima abertura.	For the USA edition, select the pack folder. For a PCSX2 pack, use an existing texture-map.json or match original PNGs from both versions. Changes take effect on the next launch.	Para la edición USA, selecciona la carpeta del paquete. Si es un paquete de PCSX2, usa un texture-map.json existente o coteja los PNG originales de ambas versiones. Los cambios se aplican en el próximo inicio.	米国版ではパックのフォルダーを選択してください。PCSX2 用パックには既存の texture-map.json を使うか、両方のオリジナル PNG を使って照合します。変更は次回起動時に反映されます。
 Exportar mapa…	Export map…	Exportar mapa…	マップを書き出す…
 Compartilhe o pareamento para usar o pacote sem os PNGs originais.	Share the map to use the pack without the original PNGs.	Comparte el mapa para usar el paquete sin los PNG originales.	マップを共有すると、オリジナル PNG なしでパックを使用できます。
 Exportar mapa de texturas	Export texture map	Exportar mapa de texturas	テクスチャマップを書き出す
@@ -480,3 +478,37 @@ Deseja sair das configurações sem salvar suas alterações?	Leave settings wit
 Descartar alterações	Discard changes	Descartar cambios	変更を破棄
 Genisson Emilio lidera o desenvolvimento e a manutenção deste port para Windows, Linux e Android. Seu trabalho inclui a integração do runtime, melhorias de renderização e desempenho, controles, launcher, validação e distribuição.	Genisson Emilio leads development and maintenance of this port for Windows, Linux, and Android. His work includes runtime integration, rendering and performance improvements, controls, the launcher, testing, and distribution.	Genisson Emilio lidera el desarrollo y mantenimiento de este port para Windows, Linux y Android. Su trabajo incluye la integración del entorno de ejecución, las mejoras gráficas y de rendimiento, los controles, el lanzador, las pruebas y la distribución.	Genisson Emilio は Windows、Linux、Android 向けのこの移植版の開発と保守を主導しています。ランタイムの統合、描画とパフォーマンスの改善、操作、ランチャー、検証、配布を担当しています。
 O port se apoia no trabalho de HenryKun55 e colaboradores no Celosia (GPL-3.0) e de ran-j e colaboradores no PS2Recomp. Tenkaichi3Decomp é uma referência para o PS2. ForbiddenMemoriesPC e CrashBandicootPC são referências para o launcher. Shadow of the Colossus pertence a seus respectivos titulares.	This port builds on Celosia (GPL-3.0) by HenryKun55 and contributors and PS2Recomp by ran-j and contributors. Tenkaichi3Decomp is a PS2 reference. ForbiddenMemoriesPC and CrashBandicootPC are launcher references. Shadow of the Colossus belongs to its respective rights holders.	Este port se basa en Celosia (GPL-3.0), de HenryKun55 y colaboradores, y en PS2Recomp, de ran-j y colaboradores. Tenkaichi3Decomp es una referencia para PS2. ForbiddenMemoriesPC y CrashBandicootPC son referencias para el lanzador. Shadow of the Colossus pertenece a sus respectivos titulares.	この移植版は HenryKun55 と貢献者による Celosia（GPL-3.0）と ran-j と貢献者による PS2Recomp を基盤としています。PS2 の参考は Tenkaichi3Decomp、ランチャーの参考は ForbiddenMemoriesPC と CrashBandicootPC です。『ワンダと巨像』の権利は各権利者に帰属します。
+Instalar ZIP…	Install ZIP…	Instalar ZIP…	ZIP をインストール…
+Instalando pacote…	Installing pack…	Instalando paquete…	パックをインストール中…
+Abrir pasta de pacotes ↗	Open packs folder ↗	Abrir carpeta de paquetes ↗	パックのフォルダーを開く ↗
+Qualidade máxima das texturas	Maximum texture quality	Calidad máxima de las texturas	テクスチャの最大画質
+Tamanho original	Original size	Tamaño original	元のサイズ
+Tamanho do pacote	Pack size	Tamaño del paquete	パックのサイズ
+O tamanho das texturas independe da resolução interna. A opção Automática acompanha essa resolução.	Texture size is independent of render resolution. Automatic follows that resolution.	El tamaño de las texturas es independiente de la resolución interna. La opción Automática se adapta a esa resolución.	テクスチャのサイズは内部解像度とは別に設定できます。「自動」では内部解像度に合わせます。
+Avançado	Advanced	Avanzado	詳細設定
+Limite de memória	Memory limit	Límite de memoria	メモリ上限
+Carregar em segundo plano	Load in the background	Cargar en segundo plano	バックグラウンドで読み込む
+Cache em disco	Disk cache	Caché en disco	ディスクキャッシュ
+Desligado	Off	Desactivado	オフ
+Pré-carregar texturas	Preload textures	Precargar texturas	テクスチャを事前に読み込む
+Limpar cache ({size:.1f} MB)	Clear cache ({size:.1f} MB)	Borrar caché ({size:.1f} MB)	キャッシュを消去 ({size:.1f} MB)
+Não foi possível limpar o cache	Could not clear the cache	No se pudo borrar la caché	キャッシュを消去できませんでした
+Limpando cache…	Clearing cache…	Borrando caché…	キャッシュを消去中…
+Parear com dumps do PCSX2…	Pair with PCSX2 dumps…	Emparejar con volcados de PCSX2…	PCSX2 のダンプと照合…
+O ZIP contém uma entrada inválida, criptografada ou um link.	The ZIP contains an invalid entry, an encrypted entry or a link.	El ZIP contiene una entrada no válida, una entrada cifrada o un enlace.	ZIP に無効な項目、暗号化された項目、またはリンクが含まれています。
+Já existe uma pasta com o nome deste pacote.	A folder with this pack name already exists.	Ya existe una carpeta con el nombre de este paquete.	このパック名のフォルダーは既に存在します。
+Espaço insuficiente para instalar o pacote.	Not enough space to install the pack.	No hay suficiente espacio para instalar el paquete.	パックをインストールする空き容量が足りません。
+O arquivo ZIP é inválido.	The ZIP file is invalid.	El archivo ZIP no es válido.	ZIP ファイルが無効です。
+512	512	512	512
+1K	1K	1K	1K
+2K	2K	2K	2K
+4K	4K	4K	4K
+256 MB	256 MB	256 MB	256 MB
+512 MB	512 MB	512 MB	512 MB
+1 GB	1 GB	1 GB	1 GB
+2 GB	2 GB	2 GB	2 GB
+3 GB	3 GB	3 GB	3 GB
+4 GB	4 GB	4 GB	4 GB
+6 GB	6 GB	6 GB	6 GB
+8 GB	8 GB	8 GB	8 GB
+16 GB	16 GB	16 GB	16 GB

@@ -5,6 +5,9 @@
 #include "host_ui.h"
 #include "runtime/desktop_input.h"
 #include "runtime/desktop_video.h"
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+#include "texture_packs.h"
+#endif
 #include "runtime/native_tuning.h"
 #include "runtime/ps2_pad.h"
 #include "runtime/state_manager.h"
@@ -50,7 +53,14 @@ namespace
     bool g_quitArmed = false; // "Quit game" needs a second Cross
     bool g_leaveArmed = false; // so does leaving a multiplayer session
     std::atomic<bool> g_holdBlock{false}; // a button pressed in the menu is still held
-    enum TabId { kQualityTab, kEffectsTab, kDisplayTab, kStatesTab, kSystemTab, kDebugTab, kTabCount };
+    enum TabId
+    {
+        kQualityTab, kEffectsTab,
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        kTexturesTab,
+#endif
+        kDisplayTab, kStatesTab, kSystemTab, kDebugTab, kTabCount
+    };
     int g_tab = 0, g_item = 0;
     int g_firstRow = 0;        // scrolling
     bool g_revealItem = true;  // scroll to g_item: the keys moved it, not the mouse
@@ -136,6 +146,63 @@ namespace
             {"Game options", "Opções do jogo"},
             {"Graphics quality", "Qualidade gráfica"},
             {"Graphics effects", "Efeitos gráficos"},
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+            {"Textures", "Texturas"},
+            {"Advanced", "Avançado"},
+            {"Original size", "Tamanho original"},
+            {"Pack's own size", "Tamanho do pacote"},
+            {"This edition uses the original textures.", "Esta edição usa as texturas originais."},
+            {"Put a pack's folder in the packs folder. Open it from Textures in the launcher.",
+             "Coloque a pasta do pacote na pasta de pacotes. Abra essa pasta em Texturas no inicializador."},
+            {"Turn on custom textures first.", "Ative as texturas personalizadas primeiro."},
+            {"The disk cache folder is unavailable.", "A pasta do cache em disco está indisponível."},
+            {"Turn on the disk cache to preload textures.", "Ative o cache em disco para pré-carregar texturas."},
+            {"Pack files", "Arquivos do pacote"},
+            {"Usable", "Utilizáveis"},
+            {"Duplicates", "Duplicados"},
+            {"Ignored", "Ignorados"},
+            {"Textures seen", "Texturas vistas"},
+            {"Replaced", "Substituídas"},
+            {"Unmatched", "Sem correspondência"},
+            {"Failed", "Falhas"},
+            {"Reduced for lack of memory", "Reduzidas por falta de memória"},
+            {"Waiting", "Em espera"},
+            {"Memory used / limit", "Memória em uso / limite"},
+            {"Cache size", "Tamanho do cache"},
+            {"Cache hits", "Acertos do cache"},
+            {"Preloading", "Pré-carregamento"},
+            {"Index time", "Tempo de indexação"},
+            {"Longest wait", "Maior espera"},
+            {"Custom textures", "Texturas personalizadas"},
+            {"Use the selected pack. Turning this off keeps your choice.",
+             "Usa o pacote selecionado. Desligar mantém sua escolha."},
+            {"Texture pack", "Pacote de texturas"},
+            {"Choose a pack or switch back to the original textures. Larger packs can take longer to load.",
+             "Escolha um pacote ou volte às texturas originais. Pacotes maiores podem demorar para carregar."},
+            {"Maximum texture size", "Tamanho máximo das texturas"},
+            {"Larger textures use more memory. Size is independent of render resolution. Automatic follows it: 512 at 0.5x, 1K up to 1.5x, 2K at 2.5x, 4K at 4x.",
+             "Texturas maiores usam mais memória. O tamanho independe da resolução. Automático segue a resolução: 512 em 0,5x, 1K até 1,5x, 2K em 2,5x, 4K em 4x."},
+            {"Memory limit", "Limite de memória"},
+            {"Limits video memory for textures. A low limit can reduce detail or cause more reloads.",
+             "Limita a memória de vídeo das texturas. Um limite baixo pode reduzir detalhes ou exigir mais recargas."},
+            {"Background loading", "Carregamento em segundo plano"},
+            {"Shows original textures while the pack loads. Turning this off can pause the game while it waits.",
+             "Mostra as texturas originais enquanto o pacote carrega. Desligar pode causar pausas no jogo."},
+            {"Disk cache", "Cache em disco"},
+            {"Saves prepared textures for faster loading. A larger limit uses more disk space.",
+             "Guarda texturas prontas para acelerar o carregamento. Um limite maior usa mais espaço em disco."},
+            {"Preload", "Pré-carregamento"},
+            {"Prepares textures in the disk cache between loads. Uses extra CPU and disk time.",
+             "Prepara texturas no cache entre carregamentos. Aumenta o uso do processador e do disco."},
+            {"Reload pack", "Recarregar pacote"},
+            {"Reads the pack folder again after changes. Textures may take a moment to return.",
+             "Relê a pasta do pacote após alterações. As texturas podem demorar um pouco para voltar."},
+            {"Clear cache", "Limpar cache"},
+            {"Frees disk space. Textures will take longer to load next time.",
+             "Libera espaço em disco. As texturas vão demorar mais para carregar na próxima vez."},
+            {"Diagnostics", "Diagnóstico"},
+            {"Shows live pack, memory and cache statistics.", "Mostra dados do pacote, da memória e do cache em tempo real."},
+#endif
             {"Display and sound", "Tela e som"},
             {"Save states", "Estados salvos"},
             {"System", "Sistema"},
@@ -263,6 +330,18 @@ namespace
 
     enum ItemId
     {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        kCustomTextures,
+        kTexturePack,
+        kTextureQuality,
+        kTextureMemory,
+        kTextureBackground,
+        kTextureCache,
+        kTexturePreload,
+        kReloadPack,
+        kClearCache,
+        kTextureDiagnostics,
+#endif
         kExactAlpha,
         kShowFps,
         kFpsPosition,
@@ -291,6 +370,28 @@ namespace
     };
 
     const Item kItems[] = {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        {kCustomTextures, "Custom textures",
+         "Use the selected pack. Turning this off keeps your choice."},
+        {kTexturePack, "Texture pack",
+         "Choose a pack or switch back to the original textures. Larger packs can take longer to load."},
+        {kTextureQuality, "Maximum texture size",
+         "Larger textures use more memory. Size is independent of render resolution. Automatic follows it: 512 at 0.5x, 1K up to 1.5x, 2K at 2.5x, 4K at 4x."},
+        {kTextureMemory, "Memory limit",
+         "Limits video memory for textures. A low limit can reduce detail or cause more reloads."},
+        {kTextureBackground, "Background loading",
+         "Shows original textures while the pack loads. Turning this off can pause the game while it waits."},
+        {kTextureCache, "Disk cache",
+         "Saves prepared textures for faster loading. A larger limit uses more disk space."},
+        {kTexturePreload, "Preload",
+         "Prepares textures in the disk cache between loads. Uses extra CPU and disk time."},
+        {kReloadPack, "Reload pack",
+         "Reads the pack folder again after changes. Textures may take a moment to return."},
+        {kClearCache, "Clear cache",
+         "Frees disk space. Textures will take longer to load next time."},
+        {kTextureDiagnostics, "Diagnostics",
+         "Shows live pack, memory and cache statistics."},
+#endif
         {kExactAlpha, "Exact transparency",
          "Draws the effects that use the alpha test exactly like the PS2 (clouds, mist, shadows). "
          "Turning it off gains a few frames per second; some mist and edges look harder."},
@@ -338,8 +439,13 @@ namespace
     const TuningText kTuningTexts[] = {
 #ifdef PS2X_DESKTOP_VIDEO
         {"quality_preset", "Preset", "Predefinição",
+#ifndef __ANDROID__
+         "Sets this page and, with Automatic, the texture size. Low suits weaker GPUs. Ultra needs a strong GPU.",
+         "Ajusta esta página e, no modo Automático, o tamanho das texturas. Baixo serve para GPUs fracas. Ultra exige uma GPU potente."},
+#else
          "Sets the whole page at once. Low suits weak or integrated GPUs, Original is the PS2's picture and Ultra asks for a strong GPU.",
          "Ajusta a página inteira de uma vez. Baixo é para GPUs fracas ou integradas, Original é a imagem do PS2 e Ultra pede uma GPU forte."},
+#endif
         {"render_scale", "Resolution", "Resolução",
          "Size of the picture the game draws. It is the setting that weighs most on the GPU: lower it first if the game is slow.",
          "Tamanho da imagem que o jogo desenha. É o ajuste que mais pesa na GPU: se o jogo estiver lento, reduza este primeiro."},
@@ -391,7 +497,11 @@ namespace
         ui::Icon icon;
     };
     const Tab kTabs[kTabCount] = {
-        {"Graphics quality", ui::Icon::Quality}, {"Graphics effects", ui::Icon::Effects}, {"Display and sound", ui::Icon::Display},
+        {"Graphics quality", ui::Icon::Quality}, {"Graphics effects", ui::Icon::Effects},
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        {"Textures", ui::Icon::Textures},
+#endif
+        {"Display and sound", ui::Icon::Display},
         {"Save states", ui::Icon::States}, {"System", ui::Icon::System}, {"Debug", ui::Icon::Debug},
     };
 
@@ -420,6 +530,13 @@ namespace
                 rows.push_back({Row::Setting, kExactAlpha});
             rows.push_back({Row::Reset});
         }
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        else if (tab == kTexturesTab)
+        {
+            for (int id = kCustomTextures; id <= kTextureDiagnostics; ++id)
+                rows.push_back({Row::Setting, id, id == kTextureMemory ? "Advanced" : nullptr, id == kTexturePreload});
+        }
+#endif
         else if (tab == kDisplayTab)
         {
             rows.push_back({Row::Setting, kScreen, "Display"});
@@ -530,11 +647,45 @@ namespace
         return found == std::end(kTuningTexts) ? nullptr : found;
     }
 
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+    // Zero is the Original entry, before the installed packs.
+    int packChoice(const texture_packs::Settings &settings)
+    {
+        const auto &packs = texture_packs::packs();
+        if (settings.enabled)
+            for (size_t i = 0; i < packs.size(); ++i)
+                if (packs[i].id == settings.pack)
+                    return static_cast<int>(i) + 1;
+        return 0;
+    }
+
+    const char *textureRestriction(const Row &row)
+    {
+        if (row.kind != Row::Setting || row.id < kCustomTextures || row.id > kTextureDiagnostics)
+            return nullptr;
+        if (!texture_packs::supported())
+            return T("This edition uses the original textures.");
+        if (texture_packs::packs().empty())
+            return T("Put a pack's folder in the packs folder. Open it from Textures in the launcher.");
+        if (row.id == kCustomTextures || row.id == kTexturePack)
+            return nullptr;
+        if ((row.id == kTextureCache || row.id == kTexturePreload || row.id == kClearCache) && !texture_packs::cacheAvailable())
+            return T("The disk cache folder is unavailable.");
+        if (!packChoice(texture_packs::settings()))
+            return T("Turn on custom textures first.");
+        return nullptr;
+    }
+#endif
+
     // The switch a row depends on is on.
     bool parentOn(const Row &row)
     {
         if (!row.child)
             return true;
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        if (row.kind == Row::Setting && row.id == kTexturePreload)
+            return texture_packs::settings().cacheGb != 0;
+#endif
         if (row.kind == Row::Setting)
             return g_settings.showFps;
         const auto &item = native_renderer::tuningItems()[row.id];
@@ -545,6 +696,10 @@ namespace
 
     bool available(const Row &row)
     {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        if (textureRestriction(row))
+            return false;
+#endif
         if (row.kind == Row::Tuning)
             return canChangeTuning(row.id);
         if (row.kind == Row::Reset)
@@ -572,6 +727,12 @@ namespace
 
     const char *rowHelp(const Row &row)
     {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        if (const char *reason = textureRestriction(row))
+            return reason;
+        if (row.kind == Row::Setting && row.id == kTexturePreload && !parentOn(row))
+            return T("Turn on the disk cache to preload textures.");
+#endif
 #ifdef PS2X_DESKTOP_VIDEO
         if (row.kind == Row::Tuning && isPalRendererSwitch(row.id))
             return T("Change the PAL renderer in the launcher");
@@ -622,6 +783,11 @@ namespace
         }
         switch (row.id)
         {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        case kCustomTextures:
+        case kTextureBackground:
+        case kTexturePreload:
+#endif
         case kExactAlpha:
         case kShowFps:
 #ifdef PS2X_DESKTOP_VIDEO
@@ -631,6 +797,11 @@ namespace
 #endif
             return Control::Switch;
         case kVolume: return Control::Slider;
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        case kReloadPack:
+        case kClearCache:
+        case kTextureDiagnostics:
+#endif
         case kQuit:
 #ifdef PS2X_DESKTOP_VIDEO
         case kMultiplayer:
@@ -709,10 +880,60 @@ namespace
         native_renderer::tuningChanged(item);
     }
 
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+    std::string textureBytes(uint64_t bytes)
+    {
+        if (bytes < 1024)
+            return std::to_string(bytes) + " B";
+        if (bytes < 1024 * 1024)
+            return std::to_string(bytes / 1024) + " KB";
+        return std::to_string(bytes / (1024 * 1024)) + " MB";
+    }
+
+    std::string textureSize(uint32_t size)
+    {
+        if (!size)
+            return T("Pack's own size");
+        return size % 1024 == 0 ? std::to_string(size / 1024) + "K" : std::to_string(size);
+    }
+#endif
+
     std::string valueText(ItemId id)
     {
         switch (id)
         {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        case kCustomTextures: return T(packChoice(texture_packs::settings()) ? "On" : "Off");
+        case kTexturePack:
+        {
+            const int choice = packChoice(texture_packs::settings());
+            return choice ? texture_packs::packs()[choice - 1].name : "Original";
+        }
+        case kTextureQuality:
+        {
+            const int quality = texture_packs::settings().quality;
+            if (quality == texture_packs::Automatic)
+                return std::string(T("Automatic")) + " (" + textureSize(texture_packs::status().maxSize) + ")";
+            static const char *const sizes[] = {"", "Original size", "512", "1K", "2K", "4K", "Pack's own size"};
+            return T(sizes[quality]);
+        }
+        case kTextureMemory:
+        {
+            const int mb = texture_packs::settings().memoryMb;
+            if (!mb) return T("Automatic");
+            return mb % 1024 == 0 ? std::to_string(mb / 1024) + " GB" : std::to_string(mb) + " MB";
+        }
+        case kTextureBackground: return T(texture_packs::settings().background ? "On" : "Off");
+        case kTextureCache:
+        {
+            const int gb = texture_packs::settings().cacheGb;
+            return gb ? std::to_string(gb) + " GB" : T("Off");
+        }
+        case kTexturePreload: return T(texture_packs::settings().preload ? "On" : "Off");
+        case kClearCache: return textureBytes(texture_packs::status().cacheBytes);
+        case kReloadPack:
+        case kTextureDiagnostics: return "";
+#endif
         case kExactAlpha: return T(g_settings.exactAlpha ? "On" : "Off");
         case kShowFps: return T(g_settings.showFps ? "On" : "Off");
         case kFpsPosition:
@@ -796,6 +1017,9 @@ namespace
                      g_settings.windowResolution.load(), g_settings.upscaleFsr ? 1 : 0);
         std::fprintf(f, "frame_generation=%d\n", g_settings.frameGeneration ? frameGenerationFactor() : 0);
         std::fprintf(f, "campaign_language=%d\n", g_campaignPreference);
+#ifndef __ANDROID__
+        std::fputs(texture_packs::saved().c_str(), f);
+#endif
 #endif
         const native_renderer::Tuning &t = native_renderer::tuning();
         for (const native_renderer::TuningItem &item : native_renderer::tuningItems())
@@ -821,6 +1045,24 @@ namespace
         g_lastSelect = -1.0;
         g_quitConfirm = true;
     }
+
+    int stepLimit(int value, int dir, std::initializer_list<int> limits)
+    {
+        const auto next = std::lower_bound(limits.begin(), limits.end(), value);
+        if (next == limits.end())
+            return *(next - 1);
+        if (*next == value)
+        {
+            const int count = static_cast<int>(limits.size());
+            return limits.begin()[(next - limits.begin() + dir + count) % count];
+        }
+        // A custom limit from the file starts at its nearest neighbour.
+        if (next == limits.begin())
+            return *next;
+        const int below = *(next - 1);
+        const int down = value - below, up = *next - value;
+        return down < up || (down == up && dir < 0) ? below : *next;
+    }
 #endif
 
     // Changes an item by +1/-1 (Cross and right = +1).
@@ -828,6 +1070,50 @@ namespace
     {
         switch (id)
         {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        case kCustomTextures:
+        case kTexturePack:
+        case kTextureQuality:
+        case kTextureMemory:
+        case kTextureBackground:
+        case kTextureCache:
+        case kTexturePreload:
+        {
+            auto settings = texture_packs::settings();
+            const auto &packs = texture_packs::packs();
+            if (packs.empty())
+                return;
+            if (id == kCustomTextures)
+            {
+                settings.enabled = !packChoice(settings);
+                if (settings.enabled && !packChoice(settings))
+                    settings.pack = packs.front().id;
+            }
+            else if (id == kTexturePack)
+            {
+                const int count = static_cast<int>(packs.size()) + 1;
+                const int choice = (packChoice(settings) + count + dir) % count;
+                settings.enabled = choice != 0;
+                if (choice)
+                    settings.pack = packs[choice - 1].id;
+            }
+            else if (id == kTextureQuality)
+                settings.quality = (settings.quality + texture_packs::QualityCount + dir) % texture_packs::QualityCount;
+            else if (id == kTextureMemory)
+                settings.memoryMb = stepLimit(settings.memoryMb, dir, {0, 256, 512, 1024, 2048, 3072, 4096, 6144, 8192});
+            else if (id == kTextureBackground)
+                settings.background = !settings.background;
+            else if (id == kTextureCache)
+                settings.cacheGb = stepLimit(settings.cacheGb, dir, {0, 1, 2, 4, 8, 16});
+            else
+                settings.preload = !settings.preload;
+            texture_packs::setSettings(settings);
+            break;
+        }
+        case kReloadPack: texture_packs::requestReload(); return;
+        case kClearCache: texture_packs::requestClearCache(); return;
+        case kTextureDiagnostics: g_help = true; return;
+#endif
         case kExactAlpha: g_settings.exactAlpha = !g_settings.exactAlpha; break;
         case kShowFps: g_settings.showFps = !g_settings.showFps; break;
         case kFpsPosition: g_fpsPosition = (g_fpsPosition + kFpsPositionCount + dir) % kFpsPositionCount; break;
@@ -1220,11 +1506,54 @@ namespace
         int helpY, helpHeight, hintY;
     };
 
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+    void drawTextureDiagnostics(const Content &at)
+    {
+        const auto s = texture_packs::status();
+        int y = at.y + at.px(42);
+        const auto line = [&](const char *label, const std::string &value)
+        {
+            const std::string text = std::string(T(label)) + ": " + value;
+            drawFitted(Face::Regular, text.c_str(), at.x, y, at.width, at.px.font(17), ui::kCream);
+            y += at.px(28);
+        };
+        const auto milliseconds = [](float ms)
+        {
+            char value[48];
+            std::snprintf(value, sizeof(value), "%.1f ms", ms);
+            return std::string(value);
+        };
+        line("Pack files", std::to_string(s.files));
+        line("Usable", std::to_string(s.usable));
+        line("Duplicates", std::to_string(s.duplicates));
+        line("Ignored", std::to_string(s.ignored));
+        line("Textures seen", std::to_string(s.seen));
+        line("Replaced", std::to_string(s.replaced));
+        line("Unmatched", std::to_string(s.unmatched));
+        line("Failed", std::to_string(s.failed));
+        line("Reduced for lack of memory", std::to_string(s.reduced));
+        line("Waiting", std::to_string(s.waiting));
+        line("Memory used / limit", textureBytes(s.memoryBytes) + " / " + textureBytes(s.memoryLimit));
+        line("Cache size", textureBytes(s.cacheBytes));
+        const double reads = static_cast<double>(s.cacheHits) + s.cacheMisses;
+        const int percent = reads ? static_cast<int>(std::round(100.0 * s.cacheHits / reads)) : 0;
+        line("Cache hits", std::to_string(s.cacheHits) + " (" + std::to_string(percent) + "%)");
+        line("Preloading", std::to_string(s.prepared) + " / " + std::to_string(s.toPrepare));
+        line("Index time", milliseconds(s.indexMs));
+        line("Longest wait", milliseconds(s.longestWaitMs));
+    }
+#endif
+
     void drawHelpPage(const Content &at, const char *title, const char *help)
     {
         const Scale &px = at.px;
         drawFitted(Face::Medium, title, at.x, at.y + px(4), at.width, px.font(19), ui::kGold);
-        drawParagraph(help, at.x, at.y + px(42), at.width, at.hintY - at.y - px(54), px.font(17), ui::kCream);
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        if (!help)
+            drawTextureDiagnostics(at);
+        else
+#endif
+            drawParagraph(help, at.x, at.y + px(42), at.width, at.hintY - at.y - px(54), px.font(17), ui::kCream);
         drawInputHints(HintRow::Back, at.x, at.hintY, at.width, px);
     }
 
@@ -1450,6 +1779,10 @@ void load()
     float number = 0.0f;
     while (std::fscanf(f, " %63[^=]=%f", key, &number) == 2)
     {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        if (texture_packs::restore(key, number))
+            continue;
+#endif
         const int value = static_cast<int>(number);
         if (native_renderer::tuningRestore(key, number))
             continue;
@@ -1877,7 +2210,13 @@ void draw(int screenWidth, int screenHeight)
     g_item = std::clamp(g_item, 0, static_cast<int>(rows.size()) - 1);
     if (g_help)
     {
-        drawHelpPage(at, rowLabel(rows[g_item]), rowHelp(rows[g_item]));
+        const Row &row = rows[g_item];
+        const char *help = rowHelp(row);
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        if (g_tab == kTexturesTab && row.id == kTextureDiagnostics && rowEnabled(row))
+            help = nullptr;
+#endif
+        drawHelpPage(at, rowLabel(row), help);
         return;
     }
     int end = drawRows(rows, at);

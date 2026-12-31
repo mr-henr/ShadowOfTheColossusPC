@@ -1,6 +1,7 @@
 #pragma once
 
 #include "runtime/native_renderer.h"
+#include "../../PS2Recomp/ps2xRuntime/src/lib/texture_packs.h"
 
 #include <algorithm>
 #include <charconv>
@@ -50,7 +51,7 @@ namespace sotc_texture_stream
         uint64_t uploadBytes;
     };
 
-    inline Limits initialLimits()
+    inline Limits initialLimits(int memoryMb = 0, uint32_t dimension = 0)
     {
         uint64_t memory = 0;
 #ifdef _WIN32
@@ -74,8 +75,8 @@ namespace sotc_texture_stream
             }
             return fallback;
         };
-        return {setting("SOTC_TEXTURE_BUDGET_MB", std::clamp(memory / 16, 512 * MB, 4096 * MB), MB),
-                uint32_t(std::min<uint64_t>(UINT32_MAX, setting("SOTC_TEXTURE_MAX_SIZE", 0, 1))),
+        return {setting("SOTC_TEXTURE_BUDGET_MB", memoryMb ? uint64_t(memoryMb) * MB : std::clamp(memory / 16, 512 * MB, 4096 * MB), MB),
+                uint32_t(std::min<uint64_t>(UINT32_MAX, setting("SOTC_TEXTURE_MAX_SIZE", dimension, 1))),
                 setting("SOTC_TEXTURE_UPLOAD_MB", 8 * MB, MB)};
     }
 
@@ -84,14 +85,14 @@ namespace sotc_texture_stream
         using Clock = std::chrono::steady_clock;
         struct Request
         {
-            uint64_t id;
+            uint64_t generation, id;
             Clock::time_point start;
             Job job;
             uint64_t room = 0; // what a retry waited for
         };
         struct Ready
         {
-            uint64_t id;
+            uint64_t generation, id;
             Clock::time_point start;
             TextureImage image;
         };
@@ -110,6 +111,13 @@ namespace sotc_texture_stream
         std::deque<Ready> ready;
         std::unordered_set<uint64_t> ids;
         std::unordered_map<uint64_t, Waiting> waiting;
+        std::deque<std::function<void()>> commands;
+        std::function<bool()> idle;
+        uint64_t generation = 0, idleVersion = 0, runningGeneration = 0;
+        bool running = false;
+        texture_packs::Status stats;
+        using Ms = std::chrono::duration<double, std::milli>;
+        double jobMs = 0, waitMs = 0;
         Limits current = initialLimits();
         native_renderer::TextureUse use{};
         uint64_t readyBytes = 0, uploaded = 0;
@@ -153,8 +161,8 @@ namespace sotc_texture_stream
                 }
                 if (known)
                 {
-                    pending.push_back({it->first, Clock::now(), std::move(it->second.job), it->second.room});
-                    wake.notify_one();
+                    pending.push_back({generation, it->first, Clock::now(), std::move(it->second.job), it->second.room});
+                    wake.notify_all();
                     sent = true;
                 }
                 it = waiting.erase(it);
@@ -171,14 +179,39 @@ namespace sotc_texture_stream
             for (;;)
             {
                 std::unique_lock lock(mutex);
-                wake.wait(lock, [&] { return stopping || (!pending.empty() && readyBytes <= 64 * MB); });
+                wake.wait(lock, [&] {
+                    return stopping || !commands.empty() || (pending.empty() ? bool(idle) : readyBytes <= 64 * MB);
+                });
                 if (stopping)
                     return;
+                runningGeneration = generation;
+                if (!commands.empty())
+                {
+                    auto command = std::move(commands.front());
+                    commands.pop_front();
+                    lock.unlock();
+                    try { command(); } catch (...) {}
+                    continue;
+                }
+                if (pending.empty())
+                {
+                    auto step = std::move(idle);
+                    const auto version = idleVersion;
+                    lock.unlock();
+                    bool more = false;
+                    try { more = step(); } catch (...) {}
+                    lock.lock();
+                    if (version == idleVersion)
+                        idle = more ? std::move(step) : std::function<bool()>{};
+                    continue;
+                }
+                running = true;
                 auto next = std::move(pending.front());
                 pending.pop_front();
                 const uint64_t room = freeBytes();
                 noMatch = crowded = false;
                 lock.unlock();
+                const auto start = Clock::now();
                 std::optional<TextureImage> image;
                 try
                 {
@@ -189,6 +222,11 @@ namespace sotc_texture_stream
                     // A broken pack must leave the original in place.
                 }
                 lock.lock();
+                running = false;
+                wake.notify_all();
+                if (next.generation != generation)
+                    continue;
+                jobMs += Ms(Clock::now() - start).count();
                 changed = true;
                 if (crowded)
                 {
@@ -199,7 +237,7 @@ namespace sotc_texture_stream
                 next.job = {};
                 if (image)
                 {
-                    ready.push_back({next.id, next.start, std::move(*image)});
+                    ready.push_back({next.generation, next.id, next.start, std::move(*image)});
                     readyBytes += ready.back().image.bytes.size();
                 }
                 else
@@ -210,8 +248,77 @@ namespace sotc_texture_stream
             }
         }
 
+        void drain(std::unique_lock<std::mutex> &lock, void (*onUpload)(uint64_t), bool background)
+        {
+            uint64_t sent = 0;
+            const auto batch = generation;
+            while (!stopping && generation == batch)
+            {
+                // Drain while waiting: the worker pauses above the ready limit.
+                if (ready.empty())
+                {
+                    if (background || (pending.empty() && !running))
+                        break;
+                    wake.wait(lock);
+                    continue;
+                }
+                const uint64_t bytes = ready.front().image.bytes.size();
+                if (background && sent && (sent >= current.uploadBytes || bytes > current.uploadBytes - sent))
+                    break;
+                auto item = std::move(ready.front());
+                ready.pop_front();
+                lock.unlock();
+                const bool known = native_renderer::hasTexture(item.id);
+                const auto start = Clock::now();
+                const bool ok = known && native_renderer::uploadTextureImage(item.id, std::move(item.image));
+                const auto end = Clock::now();
+                if (ok && onUpload)
+                    onUpload(item.id);
+                lock.lock();
+                if (item.generation != generation)
+                    return;
+                ids.erase(item.id);
+                readyBytes -= bytes;
+                wake.notify_all();
+                changed = true;
+                if (!known)
+                    ++dropped;
+                else if (!ok)
+                    ++failed;
+                else
+                {
+                    ++delivered;
+                    uploaded += bytes;
+                    sent += bytes;
+                    waitMs += Ms(end - item.start).count();
+                    worst = std::max(worst, Ms(end - start).count());
+                    longest = std::max(longest, Ms(end - item.start).count());
+                }
+            }
+        }
+
     public:
         ~Stream() { stop(); }
+
+        void reset()
+        {
+            std::lock_guard lock(mutex);
+            ++generation;
+            ++idleVersion;
+            idle = {};
+            commands.clear();
+            pending.clear();
+            waiting.clear();
+            ready.clear();
+            ids.clear();
+            readyBytes = uploaded = 0;
+            use = {0, 0, use.sample}; // still counted: the memory limit holds until the next reading
+            stats = {};
+            frames = requested = delivered = missed = failed = dropped = reduced = 0;
+            worst = longest = jobMs = waitMs = 0;
+            active = changed = false;
+            wake.notify_all();
+        }
 
         void stop()
         {
@@ -219,15 +326,50 @@ namespace sotc_texture_stream
                 std::lock_guard lock(mutex);
                 stopping = true;
             }
-            // Release queued captures before waiting for the running job.
-            pending.clear();
-            wake.notify_one();
+            reset();
             if (worker.joinable())
                 worker.join();
-            waiting.clear();
-            ready.clear();
-            ids.clear();
-            readyBytes = 0;
+        }
+
+        // Run cache changes before the next load, and at most one preload between requests.
+        void configure(std::function<void()> command, std::function<bool()> step)
+        {
+            std::lock_guard lock(mutex);
+            stopping = false;
+            ++idleVersion;
+            idle = std::move(step);
+            commands.push_back(std::move(command));
+            if (!worker.joinable())
+                worker = std::thread([this] { run(); });
+            wake.notify_all();
+        }
+
+        template<class Update>
+        void progress(Update update)
+        {
+            std::lock_guard lock(mutex);
+            if (runningGeneration == generation)
+            {
+                update(stats);
+                changed = true;
+            }
+        }
+
+        texture_packs::Status status()
+        {
+            std::lock_guard lock(mutex);
+            auto result = stats;
+            result.active = active;
+            result.seen = requested;
+            result.replaced = delivered;
+            result.unmatched = missed;
+            result.failed = failed;
+            result.waiting = waiting.size();
+            result.memoryBytes = use.resident;
+            result.memoryLimit = current.budgetBytes;
+            result.maxSize = current.maxDimension;
+            result.longestWaitMs = float(longest);
+            return result;
         }
 
         Limits limits()
@@ -248,9 +390,13 @@ namespace sotc_texture_stream
         void recordResult(bool unmatched, uint32_t levels, bool lacksRoom = false)
         {
             std::lock_guard lock(mutex);
+            if (runningGeneration != generation)
+                return;
             noMatch = unmatched;
             crowded = lacksRoom;
             reduced += levels;
+            if (levels && lacksRoom)
+                ++stats.reduced;
         }
 
         void request(uint64_t id, Job job)
@@ -261,14 +407,21 @@ namespace sotc_texture_stream
             waiting.erase(id);
             if (!worker.joinable())
                 worker = std::thread([this] { run(); });
-            pending.push_back({id, Clock::now(), std::move(job)});
+            pending.push_back({generation, id, Clock::now(), std::move(job)});
             ++requested;
             changed = true;
-            wake.notify_one();
+            wake.notify_all();
+        }
+
+        // A request made during a frame must finish before its first draw.
+        void waitForUploads(void (*onUpload)(uint64_t))
+        {
+            std::unique_lock lock(mutex);
+            drain(lock, onUpload, false);
         }
 
         // Only called with a pack. Tests link their own renderer functions.
-        void deliver(void (*onUpload)(uint64_t) = nullptr)
+        void deliver(void (*onUpload)(uint64_t) = nullptr, bool background = true)
         {
             std::unique_lock lock(mutex);
             if (!active)
@@ -284,47 +437,17 @@ namespace sotc_texture_stream
                 use = sample;
                 retryWaiting();
             }
-            uint64_t sent = 0;
-            while (!ready.empty())
-            {
-                const uint64_t bytes = ready.front().image.bytes.size();
-                if (sent && (sent >= current.uploadBytes || bytes > current.uploadBytes - sent))
-                    break;
-                auto item = std::move(ready.front());
-                ready.pop_front();
-                lock.unlock();
-                const bool known = native_renderer::hasTexture(item.id);
-                const auto start = Clock::now();
-                const bool ok = known && native_renderer::uploadTextureImage(item.id, std::move(item.image));
-                const auto end = Clock::now();
-                if (ok && onUpload)
-                    onUpload(item.id);
-                lock.lock();
-                ids.erase(item.id);
-                readyBytes -= bytes;
-                wake.notify_one();
-                changed = true;
-                if (!known)
-                    ++dropped;
-                else if (!ok)
-                    ++failed;
-                else
-                {
-                    ++delivered;
-                    uploaded += bytes;
-                    sent += bytes;
-                    using Ms = std::chrono::duration<double, std::milli>;
-                    worst = std::max(worst, Ms(end - start).count());
-                    longest = std::max(longest, Ms(end - item.start).count());
-                }
-            }
+            drain(lock, onUpload, background);
             if (logging && ++frames % 300 == 0 && changed)
             {
                 std::fprintf(stderr, "[sotc:stream] requested=%u delivered=%u no_match=%u failed=%u dropped=%u reduced=%u "
-                             "queue=%zu waiting=%zu ready=%llu resident/recent/budget=%.1f/%.1f/%.1f MB worst=%.2f ms wait=%.2f ms\n",
+                             "queue=%zu waiting=%zu ready=%llu resident/recent/budget=%.1f/%.1f/%.1f MB worst=%.2f ms wait=%.2f ms "
+                             "cache_hits=%llu cache_misses=%llu jobs=%.2f ms mean_wait=%.2f ms\n",
                              requested, delivered, missed, failed, dropped, reduced, pending.size(), waiting.size(),
                              static_cast<unsigned long long>(readyBytes), double(use.resident) / MB, double(use.recent) / MB,
-                             double(current.budgetBytes) / MB, worst, longest);
+                             double(current.budgetBytes) / MB, worst, longest,
+                             static_cast<unsigned long long>(stats.cacheHits), static_cast<unsigned long long>(stats.cacheMisses),
+                             jobMs, delivered ? waitMs / delivered : 0.0);
                 changed = false;
             }
         }

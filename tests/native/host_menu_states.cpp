@@ -6,6 +6,7 @@
 #include "runtime/ps2_pad.h"
 #include "runtime/coop.h"
 #include "../../PS2Recomp/ps2xRuntime/src/lib/host_ui.h"
+#include "../../PS2Recomp/ps2xRuntime/src/lib/texture_packs.h"
 
 #include <cassert>
 #include <cstdio>
@@ -76,6 +77,46 @@ namespace ps2pad
     void pollGamepads() {}
     GamepadState readHostGamepad() { return fixture::gamepad; }
 }
+namespace texture_packs
+{
+    std::vector<Pack> installed = {{17, "First"}, {16777215, "Montanhas de verão"}};
+    bool support = true, cache = true;
+    Settings current;
+    Status figures;
+    Requests pending;
+    const std::vector<Pack> &packs() { return installed; }
+    bool supported() { return support; }
+    bool cacheAvailable() { return cache; }
+    Settings settings() { return current; }
+    void setSettings(const Settings &value) { current = value; }
+    void requestReload() { pending.reload = true; }
+    void requestClearCache() { pending.clearCache = true; }
+    Status status() { return figures; }
+
+    std::string saved()
+    {
+        char text[256];
+        std::snprintf(text, sizeof(text), "custom_textures=%d\ntexture_pack=%u\ntexture_quality=%d\ntexture_memory=%d\n"
+                      "texture_background=%d\ntexture_preload=%d\ntexture_cache=%d\n",
+                      current.enabled, static_cast<unsigned>(current.pack), current.quality, current.memoryMb,
+                      current.background, current.preload, current.cacheGb);
+        return text;
+    }
+
+    bool restore(const char *key, float value)
+    {
+        if (!std::strcmp(key, "custom_textures")) current.enabled = value != 0;
+        else if (!std::strcmp(key, "texture_pack")) current.pack = static_cast<uint32_t>(value);
+        else if (!std::strcmp(key, "texture_quality")) current.quality = static_cast<int>(value);
+        else if (!std::strcmp(key, "texture_memory")) current.memoryMb = static_cast<int>(value);
+        else if (!std::strcmp(key, "texture_background")) current.background = value != 0;
+        else if (!std::strcmp(key, "texture_preload")) current.preload = value != 0;
+        else if (!std::strcmp(key, "texture_cache")) current.cacheGb = static_cast<int>(value);
+        else return false;
+        return true;
+    }
+}
+
 namespace native_renderer::detail { bool vulkanActive() { return false; } }
 namespace native_renderer
 {
@@ -117,7 +158,13 @@ namespace native_renderer
     int tuningChoices(const TuningItem &) { return 0; }
     void applyPreset(Tuning &, int) {}
     int matchingPreset(const Tuning &) { return kPresetCustom; }
-    bool tuningRestore(const char *, float) { return false; }
+    bool tuningRestore(const char *key, float value)
+    {
+        assert(std::strncmp(key, "texture_", 8) && std::strcmp(key, "custom_textures"));
+        if (std::strcmp(key, "render_scale")) return false;
+        tuning().renderScale = value;
+        return true;
+    }
 }
 namespace savestates
 {
@@ -302,6 +349,174 @@ namespace fixture
         assert(!hostmenu::isOpen());
     }
 
+    bool hasText(const std::string &value)
+    {
+        return std::any_of(drawn.begin(), drawn.end(), [&](const Text &text) { return text.value == value; });
+    }
+
+    void textureControls(bool pt)
+    {
+        using namespace hostmenu;
+        namespace packs = texture_packs;
+        auto &s = packs::current;
+        s = {};
+        packs::pending = {};
+        packs::figures.maxSize = 1024;
+        settings().language = pt ? 1 : 2;
+        click(g_tabRects[kTexturesTab]);
+        assert(g_tab == kEffectsTab + 1 && kDisplayTab == g_tab + 1);
+        assert(hasText(pt ? "Texturas" : "Textures") && hasText(pt ? "Avançado" : "Advanced"));
+        const auto rows = rowsOf(kTexturesTab);
+        assert(rows.size() == 10 && rows[6].child);
+        const auto *preset = textOf(native_renderer::TuningItem{.key = "quality_preset"});
+        assert(preset && std::strstr(pt ? preset->helpPt : preset->help, pt ? "tamanho das texturas" : "texture size"));
+        for (int i = 0; i < 10; ++i)
+        {
+            const auto control = i >= 7 ? Control::Action : i == 0 || i == 4 || i == 6 ? Control::Switch : Control::Choice;
+            assert(controlOf(rows[i]) == control);
+        }
+        const auto disabled = [&](int index, const char *reason)
+        {
+            assert(!rowEnabled(rows[index]) && std::strstr(rowHelp(rows[index]), reason));
+        };
+        packs::support = false;
+        for (int i = 0; i < 10; ++i) disabled(i, pt ? "edição" : "edition");
+        key(KEY_ENTER);
+        assert(s.pack == 0);
+        packs::support = true;
+        const auto installed = packs::installed;
+        packs::installed.clear();
+        for (int i = 0; i < 10; ++i) disabled(i, pt ? "inicializador" : "launcher");
+        key(KEY_ENTER);
+        packs::installed = installed;
+
+        assert(valueText(kTexturePack) == "Original");
+        key(KEY_ENTER);
+        assert(s.enabled && s.pack == 17 && hasText("First"));
+        key(KEY_DOWN); key(KEY_RIGHT);
+        assert(s.pack == 16777215 && hasText("Montanhas de verão"));
+        key(KEY_UP); key(KEY_ENTER);
+        assert(!s.enabled && s.pack == 16777215 && hasText("Original"));
+        assert(rowEnabled(rows[0]) && rowEnabled(rows[1]));
+        for (int i = 2; i < 10; ++i) disabled(i, pt ? "Ative" : "Turn on");
+        key(KEY_ENTER);
+        assert(s.enabled && s.pack == 16777215);
+        key(KEY_DOWN); key(KEY_RIGHT);
+        assert(!s.enabled && hasText("Original"));
+        key(KEY_LEFT);
+        assert(s.enabled && s.pack == 16777215);
+        key(KEY_UP);
+        s.enabled = false;
+        s.pack = 99;
+        key(KEY_ENTER);
+        assert(s.enabled && s.pack == 17);
+        packs::cache = false;
+        for (int i : {5, 6, 8}) disabled(i, pt ? "indisponível" : "unavailable");
+        for (int i : {0, 1, 2, 3, 4, 7, 9}) assert(rowEnabled(rows[i]));
+        packs::cache = true;
+
+        key(KEY_DOWN); key(KEY_DOWN);
+        assert(hasText(pt ? "Automático (1K)" : "Automatic (1K)"));
+        packs::figures.maxSize = 512;
+        frame();
+        assert(hasText(pt ? "Automático (512)" : "Automatic (512)"));
+        assert(std::strstr(rowHelp(rows[2]), pt ? "0,5x" : "0.5x"));
+        int quality = 0;
+        for (const char *size : {pt ? "Tamanho original" : "Original size", "512", "1K", "2K", "4K",
+                                 pt ? "Tamanho do pacote" : "Pack's own size"})
+        {
+            key(KEY_RIGHT);
+            ++quality;
+            assert(s.quality == quality && hasText(size));
+        }
+        key(KEY_RIGHT);
+        assert(s.quality == packs::Automatic);
+        key(KEY_DOWN);
+        for (int mb : {256, 512, 1024, 2048, 3072, 4096, 6144, 8192, 0})
+        {
+            key(KEY_RIGHT);
+            assert(s.memoryMb == mb);
+        }
+        key(KEY_DOWN); key(KEY_ENTER);
+        assert(!s.background);
+        key(KEY_DOWN);
+        for (int gb : {4, 8, 16, 0, 1, 2})
+        {
+            key(KEY_RIGHT);
+            assert(s.cacheGb == gb);
+        }
+        key(KEY_LEFT); key(KEY_LEFT);
+        assert(hasText(pt ? "Desligado" : "Off"));
+        disabled(6, pt ? "cache em disco" : "disk cache");
+        key(KEY_DOWN); key(KEY_ENTER);
+        assert(!s.preload);
+        key(KEY_UP); key(KEY_RIGHT); key(KEY_DOWN); key(KEY_ENTER);
+        assert(s.preload);
+        key(KEY_DOWN); key(KEY_RIGHT);
+        assert(!packs::pending.reload);
+        key(KEY_ENTER);
+        assert(packs::pending.reload && !packs::pending.clearCache);
+        packs::figures.cacheBytes = 42 * 1024 * 1024;
+        key(KEY_DOWN); key(KEY_ENTER);
+        assert(packs::pending.clearCache && hasText("42 MB"));
+
+        // The highest pack id survives the float reader, between menu and tuning keys.
+        s = {false, 16777215, packs::Max4K, 700, false, true, 7};
+        const auto expected = s;
+        native_renderer::tuning().renderScale = 2.5f;
+        saveSettings();
+        s = {};
+        settings().language = 0;
+        native_renderer::tuning().renderScale = 1;
+        load();
+        assert(s == expected && settings().language == (pt ? 1 : 2) && native_renderer::tuning().renderScale == 2.5f);
+        change(kCustomTextures, 1);
+        assert(valueText(kTextureMemory) == "700 MB" && valueText(kTextureCache) == "7 GB");
+        change(kTextureMemory, 1);
+        change(kTextureCache, -1);
+        assert(s.memoryMb == 512 && s.cacheGb == 8);
+        s.memoryMb = 768;
+        s.cacheGb = 3;
+        change(kTextureMemory, -1);
+        change(kTextureCache, 1);
+        assert(s.memoryMb == 512 && s.cacheGb == 4);
+    }
+
+    void textureDiagnostics(bool pt)
+    {
+        auto &s = texture_packs::figures;
+        s = {.files = 100, .usable = 95, .duplicates = 2, .ignored = 3, .seen = 80, .replaced = 50,
+             .unmatched = 20, .failed = 4, .reduced = 5, .waiting = 6, .cacheHits = 9, .cacheMisses = 3,
+             .cacheBytes = 1048576, .prepared = 17, .toPrepare = 95, .memoryBytes = 2097152, .memoryLimit = 4194304,
+             .indexMs = 8.5f, .longestWaitMs = 9.5f};
+        key(KEY_ENTER);
+        assert(hostmenu::g_help);
+        bounds();
+        assert(hasText(pt ? "Arquivos do pacote: 100" : "Pack files: 100"));
+        assert(hasText(pt ? "Utilizáveis: 95" : "Usable: 95"));
+        assert(hasText(pt ? "Duplicados: 2" : "Duplicates: 2"));
+        assert(hasText(pt ? "Ignorados: 3" : "Ignored: 3"));
+        assert(hasText(pt ? "Texturas vistas: 80" : "Textures seen: 80"));
+        assert(hasText(pt ? "Substituídas: 50" : "Replaced: 50"));
+        assert(hasText(pt ? "Sem correspondência: 20" : "Unmatched: 20"));
+        assert(hasText(pt ? "Falhas: 4" : "Failed: 4"));
+        assert(hasText(pt ? "Reduzidas por falta de memória: 5" : "Reduced for lack of memory: 5"));
+        assert(hasText(pt ? "Em espera: 6" : "Waiting: 6"));
+        assert(hasText(pt ? "Memória em uso / limite: 2 MB / 4 MB" : "Memory used / limit: 2 MB / 4 MB"));
+        assert(hasText(pt ? "Tamanho do cache: 1 MB" : "Cache size: 1 MB"));
+        assert(hasText(pt ? "Acertos do cache: 9 (75%)" : "Cache hits: 9 (75%)"));
+        assert(hasText(pt ? "Pré-carregamento: 17 / 95" : "Preloading: 17 / 95"));
+        assert(hasText(pt ? "Tempo de indexação: 8.5 ms" : "Index time: 8.5 ms"));
+        assert(hasText(pt ? "Maior espera: 9.5 ms" : "Longest wait: 9.5 ms"));
+        s.seen = 81;
+        s.cacheHits = s.cacheMisses = 0;
+        frame();
+        assert(hasText(pt ? "Texturas vistas: 81" : "Textures seen: 81"));
+        assert(hasText(pt ? "Acertos do cache: 0 (0%)" : "Cache hits: 0 (0%)"));
+        key(KEY_BACKSPACE);
+        assert(!hostmenu::g_help && hostmenu::isOpen());
+    }
+
     void rendererCapabilities()
     {
         auto &values = native_renderer::tuning();
@@ -355,12 +570,13 @@ namespace fixture
 int main()
 {
     using namespace fixture;
+    hostmenu::kSettingsPath = "host-menu-states.cfg";
     hostmenu::settings().fullscreen = true;
     hostmenu::settings().screenMode = hostmenu::kScreenStretch;
     hostmenu::settings().language = 1;
     key(KEY_F1);
     assert(hostmenu::isOpen());
-    for (int i = 0; i < 3; ++i) key(KEY_E);
+    for (int i = 0; i < hostmenu::kStatesTab; ++i) key(KEY_E);
     assert(hostmenu::g_tab == hostmenu::kStatesTab);
     assert(hostmenu::g_rowRects.size() == 18);
     const auto xboxHints = [] {
@@ -481,10 +697,15 @@ int main()
     key(KEY_F1);
     hostmenu::g_stateConfirm = false;
     hostmenu::g_help = false;
+    textureControls(true);
+    textureControls(false);
+    std::puts("PASS: texture pack choices, limits, dependencies, actions and settings round trip in PT/EN");
     nativePicture = false;
     for (const int language : {1, 2})
-        for (const auto &[w, h] : {std::pair{640, 480}, std::pair{1024, 720}, std::pair{640, 1080}, std::pair{1920, 1080}})
-            for (const int tab : {hostmenu::kQualityTab, hostmenu::kEffectsTab, hostmenu::kDisplayTab, hostmenu::kSystemTab, hostmenu::kDebugTab})
+        for (const auto &[w, h] : {std::pair{640, 480}, std::pair{1024, 720},
+                                   std::pair{1024, 768}, std::pair{640, 1080}, std::pair{1920, 1080}})
+            for (const int tab : {hostmenu::kQualityTab, hostmenu::kEffectsTab, hostmenu::kTexturesTab,
+                                  hostmenu::kDisplayTab, hostmenu::kSystemTab, hostmenu::kDebugTab})
             {
                 hostmenu::settings().language = language; width = w; height = h;
                 hostmenu::g_tab = tab;
@@ -493,6 +714,11 @@ int main()
                     hostmenu::g_item = selected;
                     hostmenu::g_revealItem = true;
                     frame(); rowColumns();
+                    if (tab == hostmenu::kTexturesTab)
+                    {
+                        bounds();
+                        if (selected == 9) textureDiagnostics(language == 1);
+                    }
                 }
             }
     std::puts("PASS: settings labels and values stay inside separate columns in PT/EN and narrow/tall windows");
@@ -606,4 +832,5 @@ int main()
         hostmenu::g_quitConfirm = false;
     }
     std::puts("PASS: F3 and mapped controller chords, safe release, keyboard/gamepad/mouse confirmation and PT/EN bounds");
+    std::remove(hostmenu::kSettingsPath);
 }

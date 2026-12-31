@@ -582,6 +582,16 @@ namespace native_renderer::detail
             }
             bool uploadTextureImage(uint64_t id, TextureImage &&image) override;
             TextureUse textureUse() override { return m_textureUse; }
+            void discardTextures() override
+            {
+                if (!retireGeometry())
+                    return;
+                std::erase_if(m_uploads, [this](const auto &upload) { return upload.texture != m_white; });
+                for (auto &[id, texture] : m_textures)
+                    releaseCachedTexture(texture);
+                m_textures.clear();
+                m_textureUse = {0, 0, m_textureUse.sample};
+            }
             void setTextureBudget(uint64_t bytes) override { m_textureBudget = bytes; }
             void uploadTexture(uint64_t id, uint32_t width, uint32_t height, const uint8_t *pixels, uint32_t levels) override;
             void draw(uint64_t id, const float clip[16], const DrawState &state, float nearClip) override;

@@ -40,6 +40,8 @@ DESKTOP_PRESETS = {
 # Frames shown for each one the game draws. Up to v1.2.45, 1 meant 2x.
 FRAME_GENERATION = {0: "Desabilitado", 2: "2×", 3: "3×", 4: "4×"}
 GAME_SETTINGS = {
+    "texture_quality": (0, 0, 6), "texture_memory": (0, 0, 8192),
+    "texture_background": (1, 0, 1), "texture_preload": (0, 0, 1), "texture_cache": (2, 0, 16),
     "vsync": (1, 0, 1), "exact_alpha": (1, 0, 1),
     "frame_generation": (0, 0, 4), "cap30": (0, 0, 1), "volume": (10, 0, 10),
     "render_scale": (1, 0.5, 8), "msaa": (0, 0, 3), "texture_filter": (2, 0, 6),
@@ -192,6 +194,12 @@ class Graphics:
                                 ("quality_preset", *QUALITY_VALUES))
         else:
             self._save_settings({key: f"{value:g}"}, (key,))
+
+    def save_texture_pack(self, pack_id):
+        values = {"custom_textures": int(pack_id is not None)}
+        if pack_id is not None:
+            values["texture_pack"] = pack_id
+        self._save_settings(values, values)
 
     def save_display(self, fullscreen, mode, *, window=None, fsr=None):
         values = {"fullscreen": int(bool(fullscreen)), "screen": max(0, min(SCREEN_MODE_COUNT - 1, int(mode)))}

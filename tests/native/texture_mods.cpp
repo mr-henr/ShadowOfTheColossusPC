@@ -10,7 +10,7 @@ namespace
     bool loadReplacement(const mods::fs::path &folder, uint64_t key, uint32_t width, uint32_t height,
                          bool mipmaps, mods::Texture &texture)
     {
-        const auto entries = mods::nativeEntries(folder, key, width, height, {});
+        const auto entries = mods::nativeEntries(folder, key, width, height, nullptr);
         mods::TextureImage image;
         if (entries.empty() || !mods::loadEntry(entries.front(), mods::Options{mipmaps}, image))
             return false;
@@ -171,9 +171,9 @@ int main(int argc, char **argv)
     write(ddsOnlyPath, bc3);
     assert(!loadReplacement(folder, ddsOnlyId, 5, 3, false, texture));
     assert(texture.width == 5 && texture.pixels.size() == 60); // Caller can retain the original.
-    put32(bc2, 16, 4097);
+    put32(bc2, 16, 8193);
     write(ddsOnlyPath, bc2);
-    assert(!mods::loadDds(ddsOnlyPath, 4097, 4, false, texture));
+    assert(!mods::loadDds(ddsOnlyPath, 8193, 4, false, texture));
     put32(bc1, 28, 10);
     write(ddsOnlyPath, bc1);
     assert(!mods::loadDds(ddsOnlyPath, 4, 4, false, texture));
@@ -199,6 +199,9 @@ int main(int argc, char **argv)
     const auto map = mods::readReplacementMap(mapPath);
     assert(map && map->size() == 1 && map->count(id) && !map->count(ddsOnlyId));
     assert(map->at(id).png == pngRelative && map->at(id).dds == ddsRelative);
+    const auto mapped = mods::nativeEntries(mappedFolder, id, 2, 2, &*map, true);
+    assert(mapped.size() == 1 && mapped.front().gsAlpha && !mapped.front().fallback.empty());
+    assert(mods::nativeEntries(mappedFolder, ddsOnlyId, 2, 2, &*map).empty());
     assert(mods::load(mods::mappedImage(mappedFolder, map->at(id).png), 2, 2, false, texture));
     assert(mods::loadDds(mods::mappedImage(mappedFolder, map->at(id).dds), 2, 2, true, texture));
     assert(mods::load(mods::mappedImage(mappedFolder, map->at(id).png), 2, 2, false, texture, true));

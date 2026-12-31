@@ -29,8 +29,8 @@
 namespace sotc_texture_mods
 {
     namespace fs = std::filesystem;
-    constexpr uint32_t MaxDimension = 4096;
-    constexpr uintmax_t MaxImageBytes = 64u * 1024u * 1024u;
+    constexpr uint32_t MaxDimension = 8192;
+    constexpr uintmax_t MaxImageBytes = 128u * 1024u * 1024u;
     inline constexpr uint64_t DumpBudget = 512u * 1024u * 1024u;
 
     struct Texture
@@ -52,12 +52,6 @@ namespace sotc_texture_mods
         const std::string_view utf8(value);
         return fs::path(std::u8string(utf8.begin(), utf8.end()));
 #endif
-    }
-
-    inline const fs::path &replacements()
-    {
-        static const fs::path path = directory("SOTC_TEXTURE_MOD_DIR");
-        return path;
     }
 
     inline const fs::path &dumps()
@@ -336,6 +330,8 @@ namespace sotc_texture_mods
         std::function<bool(TextureFormat)> supports{};
         uint32_t *dropped = nullptr;
         bool *crowded = nullptr; // set when `room` alone kept a size out
+        bool *copied = nullptr; // all kept blocks came from the file
+        bool preload = false;
     };
 
     inline uint32_t half(uint32_t n) { return std::max(1u, n / 2); }
@@ -492,6 +488,8 @@ namespace sotc_texture_mods
     inline bool loadImage(const fs::path &path, uint32_t width, uint32_t height, bool gsAlpha,
                           const Options &options, TextureImage &out)
     {
+        if (options.copied)
+            *options.copied = false;
         Texture texture;
         auto ext = path.extension().string();
         for (char &c : ext)
@@ -513,9 +511,14 @@ namespace sotc_texture_mods
                 image.format = format;
                 if (!fit(image, width, height, options, skip))
                     return false;
-                if ((header.levels >= skip + image.levels || format == TextureFormat::Bc1 || format == TextureFormat::Bc3) &&
+                const bool copied = header.levels >= skip + image.levels;
+                if (copied && options.preload)
+                    return false; // no work to cache
+                if ((copied || format == TextureFormat::Bc1 || format == TextureFormat::Bc3) &&
                     loadBlocks(stream, header, image, skip))
                 {
+                    if (options.copied)
+                        *options.copied = copied;
                     out = std::move(image);
                     return true;
                 }
@@ -677,11 +680,10 @@ namespace sotc_texture_mods
     }
 
     inline std::vector<Entry> nativeEntries(const fs::path &folder, uint64_t key, uint32_t width, uint32_t height,
-                                            const fs::path &mapPath)
+                                            const ReplacementMap *map, bool gsAlpha = false)
     {
         ReplacementPaths paths;
-        bool gsAlpha = false;
-        if (mapPath.empty())
+        if (!map)
         {
             std::error_code ec;
             paths.png = texturePath(folder, key);
@@ -691,16 +693,11 @@ namespace sotc_texture_mods
         }
         else
         {
-            // The worker owns the map until its last job returns.
-            thread_local const auto map = readReplacementMap(mapPath);
-            if (!map)
-                return {};
             const auto match = map->find(key);
             if (match == map->end())
                 return {};
             paths.png = mappedImage(folder, match->second.png);
             paths.dds = mappedImage(folder, match->second.dds);
-            gsAlpha = directory("SOTC_TEXTURE_MOD_ALPHA") == "gs";
         }
         if (paths.png.empty())
             std::swap(paths.png, paths.dds);

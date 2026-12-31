@@ -809,6 +809,7 @@ namespace
             return true;
         }
         native_renderer::TextureUse textureUse() override { return a->textureUse(); }
+        void discardTextures() override { a->discardTextures(), b->discardTextures(); }
         void setTextureBudget(uint64_t bytes) override { a->setTextureBudget(bytes), b->setTextureBudget(bytes); }
         void uploadTexture(uint64_t id, uint32_t w, uint32_t h, const uint8_t *p, uint32_t l) override { a->uploadTexture(id, w, h, p, l), b->uploadTexture(id, w, h, p, l); }
         void beginFrame() override { a->beginFrame(), b->beginFrame(); }
@@ -1377,6 +1378,19 @@ namespace native_renderer
     }
 
     TextureUse textureUse() { return backend() ? g_backend->textureUse() : TextureUse{}; }
+
+    void discardTextures()
+    {
+        // Pending builds also answer hasTexture and can queue uploads in finish.
+        while (g_asyncBuilds && !g_asyncBuilds->pending.empty())
+        {
+            g_asyncBuilds->takeUp();
+            if (!g_asyncBuilds->pending.empty())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (backend())
+            g_backend->discardTextures();
+    }
 
     void setTextureBudget(uint64_t bytes)
     {

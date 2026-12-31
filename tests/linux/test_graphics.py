@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,13 +8,14 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import zipfile
 import zlib
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"tools/desktop"))
 from graphics import FRAME_GENERATION, Graphics
 from gpu import amd_environment, amd_is_integrated, nvidia_environment, prefer_discrete_gpu, prefer_windows_gpu, switcheroo_environment
 from model import BOOT, PAL_BOOT, PREFERENCES, Library, atomic_json
 from texture_mods import TextureMods
-from texture_pack_import import MissingTextureDumps, pcsx2_id
+from texture_pack_import import pcsx2_id
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"tools/linux"))
 from compiler_key import compiler_key
 
@@ -396,6 +398,140 @@ class GraphicsTests(unittest.TestCase):
             prefer_discrete_gpu(environment)
             self.assertEqual(environment, amd.return_value)
 
+    @staticmethod
+    def pack_rows(mods):
+        listing = Path(mods.environment()["SOTC_TEXTURE_PACKS"])
+        header, *rows = listing.read_text(encoding="utf-8").splitlines()
+        assert header == "id\tname\tfolder\tmap\talpha"
+        return [row.split("\t") for row in rows]
+
+    def test_texture_pack_discovery_and_settings_migration(self):
+        mods = TextureMods(self.library)
+        manual = self.folder / "Mão"
+        manual.mkdir()
+        (manual / "abcd-00000114.png").touch()
+        atomic_json(mods.config, {"pack": str(manual)})
+        self.assertEqual(mods.preferences(), (manual, False))
+        path = str(manual.resolve())
+        expected = hashlib.sha256((path.casefold() if os.name == "nt" else path).encode()).hexdigest()[:6]
+        self.assertEqual(self.graphics.settings(), {"texture_pack": str(int(expected, 16)), "custom_textures": "1"})
+        for name in ("Empty", "Map", "Native/art", "SCES-53326/replacements", "HD/SCUS-97472/replacements/art"):
+            (mods.packs / name).mkdir(parents=True)
+        (mods.packs / "Map/texture-map.json").touch()
+        (mods.packs / "Native/art/0400123456789abc.png").touch()
+        (mods.packs / "SCES-53326/replacements/abcd-00000114.png").touch()
+        hd = mods.packs / "HD"
+        (hd / "SCUS-97472/replacements/art/abcd-1234-0000-0114.DDS").touch()
+        with patch.object(mods, "dimensions", side_effect=AssertionError("opened image")):
+            self.assertEqual([p.name for p in mods.available_packs()], ["HD", "Map", "Native", "Mão"])
+            self.assertEqual([row[1] for row in self.pack_rows(mods)], ["HD", "Native", "Mão"])
+            mods.set_pack(hd)
+        self.assertEqual(mods.preferences(), (hd, False))
+        moved = TextureMods(Library(self.folder / "moved profile", self.folder / "program"))
+        self.assertEqual(moved.pack_id(moved.packs / "HD"), mods.pack_id(hd))
+        mods.set_pack(None)
+        self.assertEqual(mods.preferences(), (None, False))
+        self.assertEqual(self.graphics.settings()["texture_pack"], str(mods.pack_id(hd)))
+        self.graphics.config.write_text(f"custom_textures=1\ntexture_pack={mods.pack_id(manual)}\n")
+        self.assertEqual(mods.preferences(), (manual, False))
+        self.assertFalse(any(mods.environment(supported=False).values()))
+
+    def test_texture_settings_keep_pack_id_and_other_graphics_choices(self):
+        defaults = dict(texture_quality=0, texture_memory=0, texture_background=1, texture_preload=0, texture_cache=2)
+        current = self.graphics.game_settings()
+        self.assertEqual({key: current[key] for key in defaults}, defaults)
+        self.graphics.save_texture_pack(16777215)
+        self.graphics.save_game_setting("texture_memory", 8192)
+        self.graphics.save_game_setting("texture_cache", 0)
+        self.graphics.save_quality_profile("1")
+        self.assertEqual(self.graphics.settings()["texture_pack"], "16777215")
+        self.assertEqual(self.graphics.game_settings()["texture_memory"], 8192)
+        self.assertEqual(self.graphics.game_settings()["texture_cache"], 0)
+
+    def test_texture_nested_maps_stay_available_when_f1_changes_pack(self):
+        mods = TextureMods(self.library)
+        for name in ("A", "B"):
+            folder = mods.packs / name / "art"
+            folder.mkdir(parents=True)
+            self.write_texture_png(folder / "stone.png", 64)
+            atomic_json(folder / "texture-map.json", {"version": 2, "serial": "SCUS-97472", "alpha": "gs",
+                                                       "textures": {"0400123456789abc": "stone.png"}})
+            mods.set_pack(folder.parent)
+        first = mods.packs / "A"
+        self.graphics.config.write_text(f"custom_textures=1\ntexture_pack={mods.pack_id(first)}\n")
+        self.assertEqual(mods.preferences()[0], first)
+        rows = self.pack_rows(mods)
+        self.assertEqual([row[1] for row in rows], ["A", "B"])
+        for identifier, name, folder, table, alpha in rows:
+            self.assertEqual(identifier, str(mods.pack_id(mods.packs / name)))
+            self.assertEqual(Path(folder), mods.packs / name / "art")
+            self.assertEqual(alpha, "gs")
+            self.assertIn("0400123456789abc\tstone.png", Path(table).read_text())
+
+    def test_texture_pack_discovery_skips_links_and_bad_paths(self):
+        mods = TextureMods(self.library)
+        mods.packs.mkdir(parents=True)
+        outside = self.folder / "external"
+        outside.mkdir()
+        (outside / "abcd-00000114.png").touch()
+        try:
+            (mods.packs / "linked").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest("Directory links unavailable")
+        if os.name != "nt":
+            shutil.copytree(outside, mods.packs / "bad\tname")
+        self.assertEqual(self.pack_rows(mods), [])
+
+    def test_texture_zip_install_and_cache_cleanup(self):
+        mods = TextureMods(self.library)
+        source = self.folder / "HD.zip"
+        with zipfile.ZipFile(source, "w") as archive:
+            archive.writestr("art/abcd-00000114.PNG", b"image")
+            archive.writestr("info.txt", b"notes")
+            archive.writestr("skip.exe", b"ignored")
+        original = source.read_bytes()
+        with patch("texture_mods.shutil.disk_usage") as usage:
+            usage.return_value.free = 9
+            with self.assertRaises(ValueError):
+                mods.install_zip(source)
+        mods.install_zip(source)
+        pack = mods.packs / "HD"
+        self.assertEqual(mods.preferences(), (pack, False))
+        self.assertFalse((pack / "skip.exe").exists())
+        with self.assertRaises(ValueError):
+            mods.install_zip(source)
+        self.assertEqual((pack / "info.txt").read_bytes(), b"notes")
+        self.assertEqual(source.read_bytes(), original)
+        mods.cache.mkdir()
+        for name in ("a" * 32 + ".sotctex", "b" * 32 + ".sotctex.tmp", "keep.txt", "keep.sotctex"):
+            (mods.cache / name).touch()
+        (mods.cache / "sub").mkdir()
+        (mods.cache / "sub" / ("c" * 32 + ".sotctex")).touch()
+        mods.clear_cache()
+        self.assertEqual(sorted(p.name for p in mods.cache.iterdir()), ["keep.sotctex", "keep.txt", "sub"])
+        self.assertTrue((mods.cache / "sub" / ("c" * 32 + ".sotctex")).exists())
+
+    def test_texture_zip_rejects_unsafe_entries_and_cleans_up(self):
+        mods = TextureMods(self.library)
+        source = self.folder / "bad.zip"
+        for name in ("../escape.png", "/absolute.txt", "C:\\file.png", "a\\..\\file.png", "link", "encrypted", "empty"):
+            with self.subTest(name=name):
+                with zipfile.ZipFile(source, "w") as archive:
+                    if name != "empty":
+                        archive.writestr("abcd-00000114.png", b"image")
+                    entry = zipfile.ZipInfo(name)
+                    if name == "link":
+                        entry.external_attr = 0o120777 << 16
+                    archive.writestr(entry, b"bad")
+                if name == "encrypted":
+                    data = bytearray(source.read_bytes())
+                    data[data.rindex(b"PK\x01\x02") + 8] |= 1
+                    source.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    mods.install_zip(source)
+                self.assertEqual(list(mods.packs.iterdir()), [])
+                self.assertFalse((mods.packs / "escape.png").exists())
+
     def test_texture_mod_selection_is_atomic_and_deactivates_without_deleting_files(self):
         mods = TextureMods(self.library)
         pack = self.folder.resolve() / "HD textures"
@@ -406,7 +542,8 @@ class GraphicsTests(unittest.TestCase):
         mods.set_pack(pack)
         mods.set_export(True)
         self.assertEqual(mods.environment(), {
-            "SOTC_TEXTURE_MOD_DIR": str(pack), "SOTC_TEXTURE_MOD_MAP": "", "SOTC_TEXTURE_MOD_ALPHA": "",
+            "SOTC_TEXTURE_PACKS": str(mods.packs.parent / "packs.tsv"), "SOTC_TEXTURE_CACHE_DIR": str(mods.cache),
+            "SOTC_TEXTURE_MOD_DIR": "", "SOTC_TEXTURE_MOD_MAP": "", "SOTC_TEXTURE_MOD_ALPHA": "",
             "SOTC_TEXTURE_EXPORT_DIR": str(mods.exports),
         })
         self.assertTrue(mods.exports.is_dir())
@@ -436,8 +573,8 @@ class GraphicsTests(unittest.TestCase):
         incompatible = self.folder / "PCSX2"
         incompatible.mkdir()
         (incompatible / "123456789abcdef-876543210fedcba-0000100a.dds").write_bytes(header + pixels)
-        with self.assertRaisesRegex(ValueError, "PCSX2"):
-            mods.set_pack(incompatible)
+        mods.set_pack(incompatible)
+        (incompatible / "123456789abcdef-876543210fedcba-0000100a.dds").unlink()
         invalid = incompatible / path.name
         invalid.write_bytes(header + pixels[:-1])
         with self.assertRaisesRegex(ValueError, "BC1"):
@@ -472,7 +609,9 @@ class GraphicsTests(unittest.TestCase):
                 self.library.state["disc"] = str(boot)
                 self.library.launch()
                 environment = launch.call_args.kwargs["env"]
-                self.assertEqual(environment["SOTC_TEXTURE_MOD_DIR"], str(pack) if eligible else "")
+                self.assertEqual(environment["SOTC_TEXTURE_MOD_DIR"], "")
+                self.assertEqual(environment["SOTC_TEXTURE_PACKS"], str(mods.packs.parent / "packs.tsv") if eligible else "")
+                self.assertEqual(environment["SOTC_TEXTURE_CACHE_DIR"], str(mods.cache) if eligible else "")
                 self.assertEqual(environment["SOTC_TEXTURE_EXPORT_DIR"], str(mods.exports) if eligible else "")
                 log = (self.library.directory / "last-game.log").read_text(encoding="utf-8")
                 self.assertIn(f"textureModsEligible={int(eligible)} texturePackConfigured=1 "
@@ -490,6 +629,7 @@ class GraphicsTests(unittest.TestCase):
                          + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
     def test_pcsx2_names_keep_palette_and_regions_distinct(self):
+        self.assertEqual(pcsx2_id("abcd-1234-0000-0194.dds"), (0xabcd, 0x1234, None, 0x194, 0))
         self.assertEqual(pcsx2_id("abcd-1234-r0x32-00004194-mip2.PNG"), (0xabcd, 0x1234, (0, 32), 0x194, 2))
         self.assertEqual(pcsx2_id("abcd-rfea1-00000200.dds"), (0xabcd, None, 0xfea1, 0x200, 0))
         self.assertEqual(pcsx2_id("abcd-00000200.DDS"), (0xabcd, None, None, 0x200, 0))
@@ -511,26 +651,28 @@ class GraphicsTests(unittest.TestCase):
         self.write_texture_png(replacement / "babe-00000214.PNG", 32)
         self.write_texture_png(replacement / f"{pc_name}-mip1.png", 64)
         self.write_texture_png(mods.exports / "0400123456789abc.png", 128)
-        mods.set_pack(pack.parent)
+        mods.set_pack(pack.parent, pcsx2_dumps=original)
         environment = mods.environment()
-        report = mods.state()["cache"]["report"]
+        report = mods.active_cache(mods.state(), pack.parent)["report"]
         self.assertEqual(report, dict(matched=1, unmatched=1, ambiguous=0, ignored=1))
-        self.assertEqual(environment["SOTC_TEXTURE_MOD_ALPHA"], "gs")
-        table = Path(environment["SOTC_TEXTURE_MOD_MAP"])
+        # The game reads the names itself. The map is for export.
+        self.assertEqual(self.pack_rows(mods)[0][3:], ["", ""])
+        table = mods.map_path(mods.active_cache(mods.state(), pack.parent))
         self.assertIn(f"0400123456789abc\tTexturas HQ/SCUS-97472/replacements/Cenário/{pc_name}.PNG", table.read_text(encoding="utf-8"))
         self.assertEqual(mods.environment(supported=False)["SOTC_TEXTURE_MOD_MAP"], "")
         self.assertEqual(TextureMods(self.library).environment(), environment)
         with patch("texture_pack_import.exact_pixels", side_effect=AssertionError("valid cache was not reused")):
-            mods.set_pack(pack.parent)
+            mods.set_pack(pack.parent, pcsx2_dumps=original)
 
         self.write_texture_png(mods.exports / "0400123456789abd.png", 128)
         with self.assertRaisesRegex(ValueError, "1 (ambíguas|ambiguous)"):
-            mods.set_pack(pack.parent)
+            mods.set_pack(pack.parent, pcsx2_dumps=original)
         self.assertEqual(mods.environment(), environment)
         table.unlink()
-        self.assertEqual(mods.environment()["SOTC_TEXTURE_MOD_DIR"], "")
+        self.assertIsNone(mods.exportable_map(mods.state(), pack.parent))
+        self.assertEqual(len(self.pack_rows(mods)), 1)
         (mods.exports / "0400123456789abd.png").unlink()
-        mods.set_pack(pack.parent)
+        mods.set_pack(pack.parent, pcsx2_dumps=original)
         mods.set_pack(None)
         self.assertEqual(mods.environment()["SOTC_TEXTURE_MOD_MAP"], "")
         self.assertTrue((replacement / f"{pc_name}.PNG").is_file())
@@ -548,10 +690,10 @@ class GraphicsTests(unittest.TestCase):
         self.write_texture_png(mods.exports / "0400123456789abc.png", 128)
         with self.assertRaisesRegex(ValueError, "outra edição|different game edition"):
             mods.set_pack(wrong)
-        with self.assertRaises(MissingTextureDumps):
-            mods.set_pack(right)
+        mods.set_pack(right)
+        self.assertEqual(self.pack_rows(mods)[0][3:], ["", ""])
         mods.set_pack(right, pcsx2_dumps=separate)
-        self.assertEqual(mods.state()["cache"]["report"]["matched"], 1)
+        self.assertEqual(mods.active_cache(mods.state(), right)["report"]["matched"], 1)
 
     def test_exported_pcsx2_map_loads_on_a_fresh_profile_without_dumps(self):
         mods = TextureMods(self.library)
@@ -584,16 +726,17 @@ class GraphicsTests(unittest.TestCase):
         with patch("texture_mods.MAX_MAP_BYTES", destination.stat().st_size - 1):
             with self.assertRaisesRegex(ValueError, "grande demais|too large"):
                 mods.export_map(destination)
-        source_table = Path(mods.environment()["SOTC_TEXTURE_MOD_MAP"])
+        source_table = mods.map_path(mods.active_cache(mods.state(), mods.preferences()[0]))
         other_library = Library(self.folder / "fresh-profile", self.folder / "program")
         other_mods = TextureMods(other_library)
         self.assertFalse(other_mods.exports.exists())
         self.assertFalse((other_pack / "dumps").exists())
         other_mods.set_pack(other_pack)
         environment = other_mods.environment()
-        self.assertEqual(environment["SOTC_TEXTURE_MOD_ALPHA"], "gs")
-        self.assertEqual(environment["SOTC_TEXTURE_MOD_DIR"], str(other_pack.resolve()))
-        self.assertEqual(Path(environment["SOTC_TEXTURE_MOD_MAP"]).read_bytes(), source_table.read_bytes())
+        row, = self.pack_rows(other_mods)
+        self.assertEqual(row[4], "gs")
+        self.assertEqual(row[2], str(other_pack.resolve()))
+        self.assertEqual(Path(row[3]).read_bytes(), source_table.read_bytes())
 
         document["alpha"] = "invalid"
         destination.write_text(json.dumps(document), encoding="utf-8")
@@ -620,8 +763,8 @@ class GraphicsTests(unittest.TestCase):
         self.write_texture_png(dump, 64, color=20)
         self.write_texture_png(first, 128, color=20)
         self.write_texture_png(second, 128, color=50)
-        mods.set_pack(pack)
-        self.assertIn(first.stem, mods.map_path(mods.state()["cache"]).read_text())
+        mods.set_pack(pack, pcsx2_dumps=dump.parent)
+        self.assertIn(first.stem, mods.map_path(mods.active_cache(mods.state(), pack)).read_text())
 
         def rewrite_png(path, *args, **kwargs):
             metadata = path.stat()
@@ -633,22 +776,22 @@ class GraphicsTests(unittest.TestCase):
             self.assertEqual(path.stat().st_mtime_ns, metadata.st_mtime_ns)
 
         rewrite_png(dump, 64, color=50)
-        mods.set_pack(pack)
-        cache = mods.state()["cache"]
+        mods.set_pack(pack, pcsx2_dumps=dump.parent)
+        cache = mods.active_cache(mods.state(), pack)
         self.assertEqual(mods.map_path(cache).read_text().splitlines()[1], f"{second.stem}\treplacements/{name}")
 
         rewrite_png(second, 128, color=20)
         with self.assertRaisesRegex(ValueError, "1 (sem correspondência|unmatched)"):
-            mods.set_pack(pack)
-        self.assertEqual(mods.state()["cache"], cache)
+            mods.set_pack(pack, pcsx2_dumps=dump.parent)
+        self.assertEqual(mods.active_cache(mods.state(), pack), cache)
         rewrite_png(second, 128, color=50)
 
         rewrite_png(replacement, 64, color=40, width=4, height=4)
         with patch("texture_pack_import.exact_pixels", side_effect=AssertionError("replacement pixels affect cache")):
-            mods.set_pack(pack)
+            mods.set_pack(pack, pcsx2_dumps=dump.parent)
         rewrite_png(replacement, 64, color=40, width=8, height=4)
         with self.assertRaisesRegex(ValueError, "1 (ignoradas|skipped)"):
-            mods.set_pack(pack)
+            mods.set_pack(pack, pcsx2_dumps=dump.parent)
 
     def test_external_pack_manifest_maps_arbitrary_file_names(self):
         mods = TextureMods(self.library)
@@ -663,8 +806,8 @@ class GraphicsTests(unittest.TestCase):
         mods.set_pack(pack)
         environment = mods.environment()
         self.assertEqual(environment["SOTC_TEXTURE_MOD_ALPHA"], "")
-        self.assertEqual(mods.state()["cache"]["report"]["ignored"], 1)
-        table = Path(environment["SOTC_TEXTURE_MOD_MAP"])
+        self.assertEqual(mods.active_cache(mods.state(), pack)["report"]["ignored"], 1)
+        table = Path(self.pack_rows(mods)[0][3])
         self.assertEqual(table.read_text(), "SOTC_TEXTURE_MAP_V1\n0400123456789abc\tArte original/Pedra.png\n")
 
     def test_gui_update_keeps_cache_but_runtime_and_pipeline_changes_invalidate_it(self):

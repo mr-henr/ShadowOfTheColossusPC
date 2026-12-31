@@ -26,3 +26,8 @@ timeout 30s "$out/check-stream" "$out/stream"
 g++ -std=c++20 -O1 -Igame/overrides -IPS2Recomp/ps2xRuntime/include \
   tests/native/pcsx2_textures.cpp "$kit/lib/libps2_runtime.a" -o "$out/check-pcsx2"
 "$out/check-pcsx2" "$out/pcsx2"
+g++ -std=c++20 -O1 -Igame/overrides -IPS2Recomp/ps2xRuntime/include -I"$kit/source/raylib" \
+  -IPS2Recomp/ps2xRuntime/src/lib tests/native/texture_cache.cpp PS2Recomp/ps2xRuntime/src/lib/texture_packs.cpp \
+  -pthread -o "$out/check-cache"
+"$out/check-cache" "$out/cache-$$"
+SOTC_TEXTURE_PACKS= SOTC_TEXTURE_MOD_DIR="$out" "$out/check-cache"

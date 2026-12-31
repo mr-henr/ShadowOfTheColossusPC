@@ -5280,6 +5280,31 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
             return true;
         }
         native_renderer::TextureUse textureUse() override { return m_textureUse; }
+        void discardTextures() override
+        {
+            std::unique_lock<std::mutex> lock(m_mutex);
+            waitIdle(lock); // drains the render thread and m_side
+            for (const auto &[id, texture] : r->textures)
+            {
+                if (texture.name)
+                    r->deadTextures.push_back(texture.name);
+                r->forget(texture);
+            }
+            r->textures.clear();
+            m_knownTextures = {};
+            m_textureUse = {0, 0, m_textureUse.sample};
+            const auto textureUpload = [](const Renderer::Upload &u) { return u.kind == Renderer::Upload::TextureKind; };
+            std::erase_if(r->uploads, textureUpload);
+            std::erase_if(m_rec.uploads, [&](const Renderer::Upload &u) {
+                if (!textureUpload(u))
+                    return false;
+                m_recUploadBytes -= u.bytes.size();
+#if defined(__ANDROID__)
+                m_stagedUploadBytes -= u.bytes.size();
+#endif
+                return true;
+            });
+        }
         void setTextureBudget(uint64_t bytes) override { m_textureBudget = bytes; }
         void uploadTexture(uint64_t key, uint32_t width, uint32_t height, const uint8_t *rgba, uint32_t levels) override
         {

@@ -163,6 +163,7 @@ namespace native_renderer::detail
             return true;
         }
         virtual TextureUse textureUse() { return {}; }
+        virtual void discardTextures() {}
         virtual void setTextureBudget(uint64_t) {}
         virtual void uploadTexture(uint64_t id, uint32_t width, uint32_t height, const uint8_t *rgba, uint32_t levels) = 0;
         virtual void beginFrame() = 0;

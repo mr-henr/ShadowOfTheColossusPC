@@ -2,6 +2,21 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2026-12-31: phase 6, menu, quality limits and disk cache (in progress)
+
+Branch `codex/texture-menu`, started from `codex/texture-pack-coverage` at `07b6347`. Codex wrote it, Claude reviewed and corrected it, and
+a second Codex review was applied.
+
+- Done: `texture_packs.{h,cpp}` (choices shared by the menu, the settings file and the game), the F1 tab Textures, live pack switching
+  (`applyTextures`, `Stream::reset`, `discardTextures`), `sotc_texture_cache.h`, the launcher's Textures page with the packs folder and ZIP install.
+- Checked on Windows: the port compiles and links; the native tests for textures, stream, cache, menu, async builds and the Vulkan worker pass;
+  `test_graphics.py` fails only in the six cases that need Linux, as before; the launcher page was opened and captured in English and Portuguese.
+- **Never run in the game yet.** Not measured: any quality, cold and warm cache, the wait for a replacement, live switching, Vulkan.
+- Next: `bench/menu/runs.sh name:quality:cache[:api[:scale]]` on D: (quality 0 to 6 or `off`, cache `cold`, `warm` or `none`) takes the PC lock for each run.
+  `bench/menu/run_game.py --keys` posts keys to the game's window, for switching in the F1 menu. Then the F1 captures, the other documents and the pull request.
+- Known and left: a run with only `SOTC_TEXTURE_MOD_DIR` saves pack id 1 over the player's choice; a colossus' death mask can miss one frame after a switch.
+- The coverage thread is changing `findReplacement` (one more parameter) and `TexSource`: expect a conflict in `sotc_native.cpp`.
+
 ## 2026-12-31: phase 5, loading and memory
 
 - **Goal:** play with the complete pack on a 16 GB PC with an integrated GPU, without stutter and with bounded memory.
