@@ -44,3 +44,26 @@ exit, loading screens included, so they are not comparable with the table above.
 
 The first two runs stopped at vblank 7600 and the last two at 9000. The runs at 3x shared the PC with PCSX2, so their
 times are not reported. The cost of the pack at higher resolutions is not measured.
+
+## Background loading, 2026-12-31: complete Sad Origami pack
+
+Same PC, route and method as the proof of concept above, up to vblank 9000, one run each. "Before" is the proof of
+concept, measured again on the same day, probably with the files still in the system's cache: its first run had shown
+3,894 ms. The first 20 vblanks, when the game starts, are left out: every run on OpenGL pauses there for up to 300 ms.
+
+| Run | New frames per second | p99 | Pauses over 50 / 100 / 500 ms | Longest | Peak working set |
+| --- | --- | --- | --- | --- | --- |
+| OpenGL, no pack, before | 59.5 | 16.8 ms | 9 / 2 / 0 | 233 ms | 585 MB |
+| OpenGL, no pack, now | 59.9 | 16.8 ms | 1 / 0 / 0 | 83 ms | 585 MB |
+| OpenGL, pack, before | 57.6 | 33.3 ms | 20 / 12 / 1 | 1,464 ms | 2,854 MB |
+| OpenGL, pack, now | 59.9 | 16.7 ms | 2 / 0 / 0 | 50 ms | 1,198 MB |
+| Vulkan, no pack, now | 57.6 | 26.3 ms | 1 / 0 / 0 | 56 ms | 475 MB |
+| Vulkan, pack, now | 57.1 | 27.2 ms | 2 / 0 / 0 | 56 ms | 1,063 MB |
+| OpenGL 3x, no pack, now, to vblank 4500 | 54.6 | 34.9 ms | 9 / 0 / 0 | 93 ms | 673 MB |
+| OpenGL 3x, pack, now, to vblank 4500 | 53.6 | 35.7 ms | 4 / 0 / 0 | 83 ms | 1,195 MB |
+
+- With the pack on OpenGL, textures held 570 MB at most, under a limit of 1,004 MB. By their sizes, the 163 pack textures
+  take 550 MB together, and would take 2,085 MB as RGBA8.
+- The game thread spent at most 0.01 ms (OpenGL) and 10.5 ms (Vulkan) handing over one texture.
+- The longest wait between a texture's first use and its pack version was 3.2 s on OpenGL and 0.8 s on Vulkan.
+- A run disturbed by a compilation in another task was discarded and repeated.

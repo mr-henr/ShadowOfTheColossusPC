@@ -44,6 +44,8 @@ Follow GenissonEmilio's conventions, taken from the upstream history up to v1.2.
   kebab-case. `integration/native-texture-support` is the only exception. Branches published before
   this rule keep their names.
 - **Merging:** a merge commit for each topic branch. Do not squash or rebase published work.
+  Topic branches reach `integration/native-texture-support` through a pull request inside the fork. GitHub
+  suggests upstream as the base: always pass and check `mr-henr/ShadowOfTheColossusPC` (owner, 2026-12-31).
 - **Pull requests:** what changes, measurements, what was checked and what was not checked.
 - **Versions:** a `claude/bump-X.Y.Z` branch with one commit, `Version X.Y.Z`, that edits only
   `VERSION` in `tools/desktop/model.py`. The tag is `vX.Y.Z`. Do not bump it without the owner's approval.
