@@ -62,7 +62,7 @@ e.png,ok,frame
             "unique": 5, "duplicates": 1, "ignored": 1,
         })
         self.assertEqual(summary["runtime"], {
-            "seen": 5, "replaced": 3, "load_failed": 1, "seen_only": 1,
+            "seen": 5, "replaced": 3, "cycle": 0, "cycle_textures": 0, "load_failed": 1, "seen_only": 1,
             "textures": 6, "no_file": 1, "other_palette": 1,
         })
         self.assertEqual(summary["validated"], {"ok": 3, "wrong": ["c.png"]})
@@ -81,6 +81,13 @@ e.png,ok,frame
         summary, _ = coverage.coverage(self.pack, [self.first, self.second, self.first])
         self.assertEqual(summary["proven"], {"files": 0, "total": 5})
         self.assertEqual(summary["runtime"]["replaced"], 3)
+
+    def test_cycle(self):
+        header = self.first.read_text(encoding="utf-8").splitlines()[0]
+        cycle = self.write("cycle.csv", header + '\n7,x-1-14,4,4,20,1,cycle,b.dds,0\n8,x-2-14,4,4,20,1,cycle,"a,1.png",0\n')
+        summary, images = coverage.coverage(self.pack, [self.second, cycle])
+        self.assertEqual((summary["runtime"]["cycle"], summary["runtime"]["cycle_textures"]), (1, 2))
+        self.assertEqual({row["file"]: row["result"] for row in images if row["result"]}["a,1.png"], "replaced")
 
     def test_map(self):
         header = self.first.read_text(encoding="utf-8").splitlines()[0]

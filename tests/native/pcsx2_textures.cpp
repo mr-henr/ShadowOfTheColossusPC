@@ -2,6 +2,7 @@
 
 #include <cassert>
 #include <fstream>
+#include <set>
 #include <sstream>
 
 using namespace sotc_pcsx2_textures;
@@ -194,6 +195,64 @@ namespace
         }
         assert(input.eof());
     }
+
+    // The game rotates entries 9 to 15, the pack has the cycle over 8 to 13.
+    void checkCycles(const fs::path &folder)
+    {
+        fs::create_directories(folder);
+        Animation game{{}, 9, 15, 4, 1, true};
+        for (uint32_t i = 0; i < 16; ++i)
+            game.source[i] = i * 0x0b17050bu;
+        auto pack = game;
+        pack.lo = 8;
+        pack.hi = 13;
+        const auto key = [](const auto &palette) { return Key{0x1234, XXH3_64bits(palette.data(), 64), 0x1554}; };
+        const auto add = [&](uint32_t rotation, uint32_t frame) {
+            const auto path = formatName(key(animatedPalette(pack, rotation, frame, 4))) + ".png";
+            assert(std::ofstream(folder / path));
+            return fs::path(path);
+        };
+        std::vector<fs::path> images;
+        for (uint32_t rotation = 0; rotation < 5; ++rotation)
+            for (uint32_t frame : {0u, 2u, 3u})
+                images.push_back(add(rotation, frame));
+
+        const auto state = [&](uint32_t rotation, uint32_t frame) { return animatedPalette(game, rotation, frame, 4); };
+        const auto image = [&](const Index &index, const Animation &a, const std::array<uint32_t, 16> &palette) {
+            Cycles cycles;
+            const auto *file = cycles.find(index, key(palette), a, palette.data());
+            return file ? *file : fs::path{};
+        };
+        assert(image(buildIndex(folder), game, state(0, 0)).empty()); // one rotation is missing
+        images.push_back(add(5, 0));
+        images.push_back(add(5, 3));
+        const auto index = buildIndex(folder);
+        size_t last = 0;
+        std::set<size_t> used;
+        for (uint32_t rotation = 0; rotation < 7; ++rotation)
+            for (uint32_t frame = 0; frame < 4; ++frame)
+            {
+                const auto at = static_cast<size_t>(std::find(images.begin(), images.end(), image(index, game, state(rotation, frame))) - images.begin());
+                assert(at < images.size() && (at >= last || (!at && rotation == 6)));
+                used.insert(last = at);
+            }
+        assert(used.size() == images.size());
+        // Two cycles as close as each other: keep the original.
+        game.lo = 9;
+        game.hi = 13;
+        assert(!image(index, game, state(1, 0)).empty());
+        pack.lo = 9;
+        pack.hi = 14;
+        for (uint32_t rotation = 0; rotation < 6; ++rotation)
+            add(rotation, 0);
+        assert(image(buildIndex(folder), game, state(1, 0)).empty());
+        game.hi = 15;
+        auto other = state(3, 2);
+        other[15] ^= 1;
+        assert(image(index, game, other).empty());
+        game.step = 2;
+        assert(image(index, game, game.source).empty());
+    }
 }
 
 int main(int argc, char **argv)
@@ -203,6 +262,7 @@ int main(int argc, char **argv)
     checkReport(fs::path(argv[1]) / "report");
     for (uint32_t psm : {0u, 0x13u, 0x14u})
         checkRegions(fs::path(argv[1]) / std::to_string(psm), psm);
+    checkCycles(fs::path(argv[1]) / "cycles");
     checkHashes();
     if (argc == 3)
         checkReferenceVectors(argv[2]);

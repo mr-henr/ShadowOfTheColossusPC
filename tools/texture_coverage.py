@@ -7,6 +7,10 @@ from collections import Counter
 from pathlib import Path
 
 
+# From least to most certain. "cycle" is an image of the same animation, matched by its phase and not by its name.
+RESULTS = ("seen", "load_failed", "cycle", "replaced")
+
+
 def rows(path):
     with path.open(encoding="utf-8-sig", newline="") as stream:
         for row in csv.DictReader(stream):
@@ -44,6 +48,7 @@ def coverage(pack, logs, validated=None):
     status = Counter(row["status"] for row in images)
     outcomes = {}
     textures = {}
+    cycles = set()
     for log in logs:
         for row in rows(log):
             name, result = row["pcsx2_name"], row["result"]
@@ -54,10 +59,11 @@ def coverage(pack, logs, validated=None):
             # A match in any run takes precedence over misses in other runs.
             rank = 2 if files else int(without_palette(name) in images_of)
             textures[name] = max(textures.get(name, 0), rank)
+            if result == "cycle" and reported:
+                cycles.add(name)
             for file in files:
-                outcomes.setdefault(file, "seen")
-                if file in reported and result in ("replaced", "load_failed") and outcomes[file] != "replaced":
-                    outcomes[file] = result
+                found = result if file in reported and result in RESULTS else "seen"
+                outcomes[file] = max(outcomes.get(file, "seen"), found, key=RESULTS.index)
 
     verdicts = {}
     if validated:
@@ -82,7 +88,7 @@ def coverage(pack, logs, validated=None):
         },
         "runtime": {
             "seen": len(outcomes), "replaced": counts["replaced"], "load_failed": counts["load_failed"],
-            "seen_only": counts["seen"], "textures": len(textures),
+            "cycle": counts["cycle"], "cycle_textures": len(cycles), "seen_only": counts["seen"], "textures": len(textures),
             "no_file": sum(rank == 0 for rank in textures.values()),
             "other_palette": sum(rank == 1 for rank in textures.values()),
         },
@@ -123,8 +129,8 @@ def main():
     pack, run, visual, proven = (summary[key] for key in ("pack", "runtime", "validated", "proven"))
     print("Pack  {images} images, {valid[standard]} standard, {valid[malformed]} malformed, "
           "{valid[region]} regions, {unique} unique, {duplicates} duplicates, {ignored} ignored".format(**pack))
-    print("Runtime  {seen} files seen, {replaced} replaced, {load_failed} failed, {seen_only} seen only\n"
-          "         {textures} textures, {no_file} without files, {other_palette} with another palette only".format(**run))
+    print("Runtime  {seen} files seen, {replaced} replaced by name, {cycle} by animation phase, {load_failed} failed, {seen_only} seen only\n"
+          "         {textures} textures, {no_file} without files, {other_palette} with another palette only, {cycle_textures} by animation phase".format(**run))
     print(f"Visual  {visual['ok']} ok, {len(visual['wrong'])} wrong")
     for file in visual["wrong"]:
         print(f"  {file}")

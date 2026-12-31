@@ -24,7 +24,7 @@ stream worker (one thread, below normal priority)
     1. nativeEntries()              native id or texture-map.json, as before
     2. sotc_pcsx2_textures          only without a map, only after a miss in 1
          pcsx2Key(TexSource)        key = {XXH3 texels, XXH3 palette, bits}
-         index.find(key)            file path
+         find(index, key, texels)   one file for the whole texture, else the regions of it
   loadEntry() / compose()           pack file to a TextureImage, or nothing
 
 deliverTextures()                   game thread, before each beginFrame()
@@ -61,8 +61,10 @@ The native key stays the GPU cache key. The PCSX2 key only selects a file.
 
 | Function | Job |
 | --- | --- |
-| `parseName` | `TEX-CLUT-BITS` and `TEX-BITS` file names to a key. Everything else is rejected. |
+| `parseEntry` | File name to a key, and to a rectangle for region names. Everything else is rejected. |
 | `buildIndex` | Walk the pack folder once, names only, no image is opened. |
+| `find` | The file of a key. Without one, the region files whose texels are equal inside their rectangle. |
+| `writePackReport` | One CSV row for each file: kind, name, indexed, duplicate or ignored. |
 | `makeKey` | Level 0 texels, palette and size to a key. |
 | `formatName` | Key to PCSX2 name, for logs. |
 
@@ -76,15 +78,21 @@ No PCSX2 or Awakening of Mono code is used.
 - The key uses level 0 only: the reference pack was made with mipmapping off.
 - Files are indexed in sorted path order and the first file of a key wins, as in PCSX2
   on Windows (`Mods` sorts before `Texture Pack`). Duplicates are counted in the log.
+- **Malformed names** (`TEX-CLUT-0000-XXXX`, 231 files of the reference pack): the last field is the low half
+  of BITS, with a height that is eight times too large in some of them. The key is corrected, and a file with a
+  regular name wins over it. PCSX2 ignores these names; they are safe here because the texel and palette hashes
+  must still be equal.
+- **Region names** (`-rXXXX-`, 63 files): PCSX2 hashes only the CLAMP rectangle. The port draws the whole texture,
+  so it hashes that rectangle of the whole texture and pastes the file there. Two regions may share the one row
+  or column that the bilinear filter reads. A larger overlap is ambiguous and both are dropped.
+- Names with TEXA bits, sizes above 1024 or impossible rectangles are ignored.
 - Any failure keeps the original texture.
 - Existing native packs and `texture-map.json` keep their behaviour.
 
-## Not in the proof of concept
+## Not done
 
 | Item | Why |
 | --- | --- |
-| CLAMP region names (63 font glyphs) | Need composition over the full texture (`compose()` is ready for it) |
-| `TEX-CLUT-0000-XXXX` names (231 files) | PCSX2 ignores them; enabling them needs visual validation |
 | Launcher and menu | Phase 6. The pack is selected with `SOTC_TEXTURE_MOD_DIR` |
 | Reading the pack from its ZIP | Later |
 
@@ -92,4 +100,15 @@ No PCSX2 or Awakening of Mono code is used.
 
 `SOTC_TEXTURE_KEY_LOG=<file>` writes one CSV row for each distinct key seen while the
 game runs, with the effective palette. It works without a pack. It answers which
-textures were observed, which matched, and which palettes the game really uses.
+textures were observed, which matched, and which palettes the game really uses. With a pack, the
+index is written next to it as `texture_pack.csv`. A row that uses several region files joins them with `|`,
+and says `replaced` when at least one of them loaded.
+
+`tools/texture_coverage.py --pack texture_pack.csv texture_keys.csv...` joins the pack and any number of runs.
+It keeps four things apart: what the pack has, what the game showed, what a person looked at (`--validated`,
+a CSV with `file,verdict`), and what is proven, which needs both a replacement in the game and that verdict.
+`--json` and `--csv` write the report. `--map` writes an optional `texture-map.json` of the replacements that
+were made; the port does not need it.
+
+`tools/qa/texture_tour.cpp` is linked into a private test build only. It takes Wander to any arena or area,
+because no scripted walk reaches them.
