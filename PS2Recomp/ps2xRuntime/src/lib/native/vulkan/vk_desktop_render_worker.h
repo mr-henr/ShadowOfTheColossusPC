@@ -179,15 +179,46 @@ namespace native_renderer::detail
                 std::copy_n(qwords, count * 4u, m_recording.paletteData.data() + palette.at);
         }
 
+        bool supportsTextureFormat(TextureFormat format) override
+        {
+            return m_backend->supportsTextureFormat(format);
+        }
+
+        bool uploadTextureImage(uint64_t id, TextureImage &&image) override
+        {
+            if (!id || !supportsTextureFormat(image.format) || !validTextureImage(image, m_options.maxTextureDimension))
+                return false;
+            m_recording.uploads.emplace_back(Texture{id, std::move(image), true});
+            m_knownTextures.insert(id);
+            return true;
+        }
+
+        TextureUse textureUse() override
+        {
+            const std::lock_guard lock(m_mutex);
+            return m_textureUse;
+        }
+
+        void setTextureBudget(uint64_t bytes) override
+        {
+            std::unique_lock lock(m_mutex);
+            if (m_textureBudget == bytes)
+                return;
+            // A buffered frame already has its eviction decision.
+            waitIdle(lock);
+            m_backend->setTextureBudget(bytes);
+            m_textureBudget = bytes;
+        }
+
         void uploadTexture(uint64_t id, uint32_t width, uint32_t height, const uint8_t *rgba, uint32_t levels) override
         {
             if (!id)
                 return;
             levels = std::max(1u, levels);
             const size_t bytes = rgba ? textureBytes(width, height, levels) : 0;
-            Texture upload{id, width, height, levels, {}};
+            Texture upload{id, {TextureFormat::Rgba8, width, height, levels, {}}, false};
             if (bytes)
-                upload.pixels.assign(rgba, rgba + bytes);
+                upload.image.bytes.assign(rgba, rgba + bytes);
             m_recording.uploads.emplace_back(std::move(upload));
             if (bytes)
                 m_knownTextures.insert(id);
@@ -396,8 +427,8 @@ namespace native_renderer::detail
         struct Texture
         {
             uint64_t id;
-            uint32_t width, height, levels;
-            std::vector<uint8_t> pixels;
+            TextureImage image;
+            bool prepared;
         };
 
         using Upload = std::variant<StaticMesh, SkinnedMesh, Texture>;
@@ -480,9 +511,13 @@ namespace native_renderer::detail
                                          upload.indices.data(), static_cast<uint32_t>(upload.indices.size()));
         }
 
-        void apply(const Texture &upload)
+        void apply(Texture &upload)
         {
-            m_backend->uploadTexture(upload.id, upload.width, upload.height, upload.pixels.empty() ? nullptr : upload.pixels.data(), upload.levels);
+            auto image = std::move(upload.image);
+            if (upload.prepared)
+                m_backend->uploadTextureImage(upload.id, std::move(image));
+            else
+                m_backend->uploadTexture(upload.id, image.width, image.height, image.bytes.empty() ? nullptr : image.bytes.data(), image.levels);
         }
 
         void apply(const Frame &frame, const FrameMesh &mesh)
@@ -634,8 +669,8 @@ namespace native_renderer::detail
                 try
                 {
                     m_backend->beginFrame();
-                    for (const auto &upload : frame.uploads)
-                        std::visit([this](const auto &item) { apply(item); }, upload);
+                    for (auto &upload : frame.uploads)
+                        std::visit([this](auto &item) { apply(item); }, upload);
                     if (profileFrame)
                         uploadsEnd = ps2_stats::nowUs();
                     failed = confirmUploads && m_options.backendFailed && m_options.backendFailed();
@@ -676,6 +711,8 @@ namespace native_renderer::detail
                 s_tuning = nullptr;
 
                 lock.lock();
+                if (!failed)
+                    m_textureUse = m_backend->textureUse();
                 // A drain can complete both the current and the buffered frame.
                 m_completed.renderUs += timing.renderUs;
                 m_completed.presentUs += timing.presentUs;
@@ -720,6 +757,8 @@ namespace native_renderer::detail
         mutable std::mutex m_mutex;
         mutable std::condition_variable m_idle;
         std::condition_variable m_work;
+        TextureUse m_textureUse;
+        uint64_t m_textureBudget = 0;
         FrameCounters m_completed{};
         bool m_nextEviction = false;
         bool m_ready = false, m_busy = false, m_uploadsPending = false, m_stopping = false, m_failed = false;

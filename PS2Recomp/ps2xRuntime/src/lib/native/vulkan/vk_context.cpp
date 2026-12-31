@@ -210,6 +210,7 @@ namespace native_renderer::vulkan
             VkPhysicalDeviceFeatures supported{};
             vkGetPhysicalDeviceFeatures(candidate.physicalDevice, &supported);
             VkPhysicalDeviceFeatures enabled{};
+            enabled.textureCompressionBC = supported.textureCompressionBC;
             enabled.depthClamp = supported.depthClamp;
             createInfo.pEnabledFeatures = &enabled;
             if (needsPresent)

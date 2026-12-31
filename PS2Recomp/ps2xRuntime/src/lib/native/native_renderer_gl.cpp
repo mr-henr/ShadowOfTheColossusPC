@@ -58,6 +58,18 @@ extern "C" unsigned int _newlib_heap_size_user;      // ps2_vita_runtime.cpp
 
 #if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
 #define PS2X_NATIVE_GL_DESKTOP 1
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT1_EXT 0x83F1
+#endif
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT3_EXT 0x83F2
+#endif
+#ifndef GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+#define GL_COMPRESSED_RGBA_S3TC_DXT5_EXT 0x83F3
+#endif
+#ifndef GL_COMPRESSED_RGBA_BPTC_UNORM
+#define GL_COMPRESSED_RGBA_BPTC_UNORM 0x8E8C
+#endif
 #include "../desktop_frame_pacing.h"
 #endif
 // Kept meshes get vertex array objects of their own (Android: the driver's
@@ -103,6 +115,8 @@ extern "C" unsigned int _newlib_heap_size_user;      // ps2_vita_runtime.cpp
 
 namespace
 {
+    using native_renderer::TextureFormat;
+    using native_renderer::TextureImage;
     constexpr float kNearW = 0.1f;
 #if defined(PS2X_NATIVE_GL_DESKTOP)
     using native_renderer::detail::PalSolarFlare;
@@ -855,6 +869,8 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
         uint64_t used = 0;
         uint64_t bytes = 0;
         bool inHeap = false; // vitaGL put it in the newlib heap (its pools were full)
+        bool drawn = false;
+        uint8_t baseAlphaMin = 0, baseAlphaMax = 255;
         uint8_t alphaMin = 0, alphaMax = 255; // bounds over every uploaded mip
     };
 
@@ -1042,6 +1058,8 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
 
     struct Renderer
     {
+        uint32_t textureLimit = ~0u;
+        bool s3tc = false, bptc = false;
         GLuint mainProgram = 0, quadProgram = 0;
         GLuint skinProgram = 0; // the main program posing a skinned mesh's bind pose first (0: not built)
         GLuint shadowVolumeProgram = 0;
@@ -1487,7 +1505,7 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
         // Uploads and per-frame meshes of the frame being drawn, made by the
         // game thread (GlBackend) and applied by the render thread before it
         // draws (only that thread makes GL calls).
-        struct Upload
+        struct Upload : TextureImage
         {
             enum Kind : uint8_t
             {
@@ -1496,8 +1514,8 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
                 TextureKind
             } kind = MeshKind;
             uint64_t id = 0;
-            uint32_t count = 0, width = 0, height = 0, levels = 1;
-            std::vector<uint8_t> bytes; // vertices, or the texture's levels
+            uint32_t count = 0;
+            bool prepared = false;
             std::vector<uint32_t> indices;
         };
         struct FrameMesh // a per-frame mesh: a range of this frame's arena
@@ -1522,7 +1540,7 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
         void applyUploadList(std::vector<Upload> &list); // and empties it
         void uploadMesh(uint64_t id, const native_renderer::Vertex *vertices, uint32_t count);
         void uploadSkinned(uint64_t id, const native_renderer::SkinVertex *vertices, uint32_t count, const uint32_t *indices, uint32_t indexCount);
-        void uploadTexture(uint64_t id, uint32_t width, uint32_t height, const uint8_t *rgba, uint32_t levels);
+        void uploadTexture(const Upload &u);
         // What the last frame drawn cost (the render thread's): read at the next hand-over.
         struct
         {
@@ -1799,6 +1817,22 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
                 // The render targets are textures with framebuffers.
                 GLint texture = 0, renderbuffer = 0, viewport[2] = {};
                 glGetIntegerv(GL_MAX_TEXTURE_SIZE, &texture);
+                textureLimit = texture;
+#if defined(PS2X_NATIVE_GL_DESKTOP)
+                GLint major = 0, minor = 0, count = 0;
+                glGetIntegerv(GL_MAJOR_VERSION, &major);
+                glGetIntegerv(GL_MINOR_VERSION, &minor);
+                bptc = major > 4 || (major == 4 && minor >= 2);
+                glGetIntegerv(GL_NUM_EXTENSIONS, &count);
+                for (GLint i = 0; i < count; ++i)
+                {
+                    const auto *ext = reinterpret_cast<const char *>(glGetStringi(GL_EXTENSIONS, i));
+                    if (!ext)
+                        continue;
+                    s3tc |= std::strcmp(ext, "GL_EXT_texture_compression_s3tc") == 0;
+                    bptc |= std::strcmp(ext, "GL_ARB_texture_compression_bptc") == 0;
+                }
+#endif
                 glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &renderbuffer);
                 glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport);
                 GLint limit = texture;
@@ -3237,47 +3271,65 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
         cache.buffer = ~0u;
     }
 
-    void Renderer::uploadTexture(uint64_t key, uint32_t width, uint32_t height, const uint8_t *rgba, uint32_t levels)
+    void Renderer::uploadTexture(const Upload &u)
     {
-        levels = std::max(1u, levels);
-        Texture &t = textures[key];
+        Texture &t = textures[u.id];
         forget(t);
         ++texStats.uploads;
         t.used = arenaFrame;
-#if defined(__ANDROID__)
-        t.bytes = 0;
-#else
-        t.bytes = static_cast<uint64_t>(width) * height * 4u * (levels > 1u ? 4u : 3u) / 3u;
+        t.drawn = false;
+        t.bytes = u.bytes.size();
+#if defined(PS2X_NATIVE_GL_DESKTOP)
+        // Fresh storage avoids waiting for draws still sampling the old name.
+        if (t.name)
+            deadTextures.push_back(t.name);
+        t.name = 0;
+        GLenum compressed = 0;
+        switch (u.format)
+        {
+        case TextureFormat::Bc1: compressed = GL_COMPRESSED_RGBA_S3TC_DXT1_EXT; break;
+        case TextureFormat::Bc2: compressed = GL_COMPRESSED_RGBA_S3TC_DXT3_EXT; break;
+        case TextureFormat::Bc3: compressed = GL_COMPRESSED_RGBA_S3TC_DXT5_EXT; break;
+        case TextureFormat::Bc7: compressed = GL_COMPRESSED_RGBA_BPTC_UNORM; break;
+        default: break;
+        }
 #endif
         if (!t.name)
             glGenTextures(1, &t.name);
-        // Locals: through the texture's fields the compiler has to store both
-        // after every pixel, and cannot take sixteen at a time.
-        uint8_t alphaMin = 255, alphaMax = 0;
-        glBindTexture(GL_TEXTURE_2D, t.name);
-        for (uint32_t level = 0, w = width, h = height; level < levels; ++level)
+        uint8_t alphaMin = u.alphaMin, alphaMax = u.alphaMax;
+        if (!u.prepared)
         {
-            const size_t levelBytes = static_cast<size_t>(w) * h * 4u;
-            for (size_t i = 0u; i < levelBytes; i += 4u)
+            alphaMin = 255;
+            alphaMax = 0;
+            for (size_t i = 3; i < u.bytes.size(); i += 4)
             {
-                const uint8_t alpha = rgba[i + 3u];
-                alphaMin = alpha < alphaMin ? alpha : alphaMin;
-                alphaMax = alpha > alphaMax ? alpha : alphaMax;
+                alphaMin = std::min(alphaMin, u.bytes[i]);
+                alphaMax = std::max(alphaMax, u.bytes[i]);
             }
-            glTexImage2D(GL_TEXTURE_2D, static_cast<GLint>(level), GL_RGBA, static_cast<GLsizei>(w), static_cast<GLsizei>(h), 0, GL_RGBA,
-                         GL_UNSIGNED_BYTE, rgba);
+        }
+        const uint32_t levels = u.levels;
+        const uint8_t *pixels = u.bytes.data();
+        glBindTexture(GL_TEXTURE_2D, t.name);
+        for (uint32_t level = 0, w = u.width, h = u.height; level < levels; ++level)
+        {
+            const auto levelBytes = native_renderer::textureLevelBytes(u.format, w, h);
+#if defined(PS2X_NATIVE_GL_DESKTOP)
+            if (compressed)
+                glCompressedTexImage2D(GL_TEXTURE_2D, level, compressed, w, h, 0, static_cast<GLsizei>(levelBytes), pixels);
+            else
+#endif
+                glTexImage2D(GL_TEXTURE_2D, level, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
             if (const GLenum e = glGetError(); e != GL_NO_ERROR)
             {
                 ++texStats.errors;
                 texStats.lastError = e;
             }
-            rgba += levelBytes;
-#if defined(__ANDROID__)
-            t.bytes += levelBytes;
-#endif
+            pixels += levelBytes;
             w = std::max(1u, w / 2u);
             h = std::max(1u, h / 2u);
         }
+        t.baseAlphaMin = u.prepared ? u.baseAlphaMin : alphaMin;
+        t.baseAlphaMax = u.prepared ? u.baseAlphaMax : alphaMax;
         t.alphaMin = alphaMin;
         t.alphaMax = alphaMax;
         textureBytes += t.bytes;
@@ -3315,7 +3367,7 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
                               static_cast<uint32_t>(u.indices.size()));
                 break;
             case Upload::TextureKind:
-                uploadTexture(u.id, u.width, u.height, u.bytes.data(), u.levels);
+                uploadTexture(u);
                 break;
             }
         }
@@ -3909,6 +3961,7 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
                 if (textured == 1)
                 {
                     tex->second.used = arenaFrame;
+                    tex->second.drawn = true;
                     uint32_t filter = d.state.screen ? 2u : frameFilter;
 #if !defined(PS2X_NATIVE_VITA)
                     if (filter >= 3u)
@@ -4049,8 +4102,13 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
                     }
                     else
                     {
-                        const float texMin = tex != textures.end() ? tex->second.alphaMin : 128.0f;
-                        const float texMax = tex != textures.end() ? tex->second.alphaMax : 128.0f;
+                        float texMin = 128.0f, texMax = 128.0f;
+                        if (tex != textures.end())
+                        {
+                            const Texture &t = tex->second;
+                            texMin = maxLod == 0.0f ? t.baseAlphaMin : t.alphaMin;
+                            texMax = maxLod == 0.0f ? t.baseAlphaMax : t.alphaMax;
+                        }
                         const auto classify = [&](const std::array<uint8_t, 2> &range) {
                             if (!d.state.alphaReference) return 1;
                             if (!std::isfinite(d.state.opacity) || d.state.opacity < 0.0f || d.state.opacity > 2.0f) return 0;
@@ -5203,6 +5261,26 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
                 std::memcpy(m_rec.palettes.data() + at * 4u, qwords, static_cast<size_t>(count) * 16u);
         }
         bool hasTexture(uint64_t id) override { return m_knownTextures.count(id) != 0; }
+        bool supportsTextureFormat(TextureFormat format) override
+        {
+            return format == TextureFormat::Rgba8 || (format == TextureFormat::Bc7 && r->bptc) ||
+                   (format >= TextureFormat::Bc1 && format <= TextureFormat::Bc3 && r->s3tc);
+        }
+        bool uploadTextureImage(uint64_t key, TextureImage &&image) override
+        {
+            if (!key || !supportsTextureFormat(image.format) || !native_renderer::detail::validTextureImage(image, r->textureLimit))
+                return false;
+            auto *u = queue(Renderer::Upload::TextureKind, key, 0, nullptr, 0, image.bytes.size());
+            if (!u)
+                return false;
+            static_cast<TextureImage &>(*u) = std::move(image);
+            u->prepared = true;
+            m_knownTextures.insert(key);
+            flushIfLarge();
+            return true;
+        }
+        native_renderer::TextureUse textureUse() override { return m_textureUse; }
+        void setTextureBudget(uint64_t bytes) override { m_textureBudget = bytes; }
         void uploadTexture(uint64_t key, uint32_t width, uint32_t height, const uint8_t *rgba, uint32_t levels) override
         {
             if (!width || !height)
@@ -5645,7 +5723,8 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
                 u.kind = kind;
                 u.id = id;
                 u.count = count;
-                u.bytes.assign(data, data + bytes);
+                if (bytes)
+                    u.bytes.assign(data, data + bytes);
             }
             catch (const std::bad_alloc &)
             {
@@ -5859,7 +5938,16 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
             cached += m_submittedUploadBytes;
 #endif
             const bool overBudget = cached > m_cacheBudget && frame >= m_nextBudget;
-            if (!aging && !pressure && !overBudget)
+            const bool sample = m_textureBudget && frame % 16 == 0;
+            const bool overTextures = sample && r->textureBytes > m_textureBudget;
+            if (sample)
+            {
+                m_textureUse = {r->textureBytes, 0, m_textureUse.sample + 1};
+                for (const auto &[id, t] : r->textures)
+                    if (t.drawn && frame - t.used <= kBudgetAge)
+                        m_textureUse.recent += t.bytes;
+            }
+            if (!aging && !pressure && !overBudget && !overTextures)
                 return;
             m_keepMeshes.clear();
             m_keepTextures.clear();
@@ -5876,23 +5964,25 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
             const uint64_t agedBefore = aging ? frame - kUnused : 0u;
             const uint64_t pressureBefore = pressure && frame > kPressureAge ? frame - kPressureAge : 0u;
             const uint64_t budgetBefore = overBudget && frame > kBudgetAge ? frame - kBudgetAge : 0u;
+            const uint64_t textureBefore = overTextures && frame > kBudgetAge ? frame - kBudgetAge : 0u;
             const uint64_t oldest = std::max({agedBefore, pressureBefore, budgetBefore});
             m_candidates.clear();
             for (const auto &[id, m] : r->meshes)
                 if (!m.dynamic && m.used < oldest && !m_keepMeshes.count(id))
                     m_candidates.push_back({m.used, id, m.bytes, false});
             for (const auto &[id, t] : r->textures)
-                if (t.used < oldest && !m_keepTextures.count(id))
+                if (t.used < std::max(oldest, textureBefore) && !m_keepTextures.count(id))
                     m_candidates.push_back({t.used, id, t.bytes, true});
             // Age/pressure eviction visits every eligible entry. Only the
             // budget pass stops at a byte target and needs oldest-first order.
-            if (budgetBefore)
+            if (budgetBefore || textureBefore)
                 std::sort(m_candidates.begin(), m_candidates.end(), [](const Candidate &a, const Candidate &b) { return a.used < b.used; });
             const uint64_t target = m_cacheBudget - m_cacheBudget / 8u;
             for (const Candidate &c : m_candidates)
             {
                 const bool aged = c.used < agedBefore, pressed = c.used < pressureBefore, budget = c.used < budgetBefore && cached > target;
-                if (!aged && !pressed && !budget)
+                const bool textureBudget = c.texture && c.used < textureBefore && r->textureBytes > m_textureBudget - m_textureBudget / 8;
+                if (!aged && !pressed && !budget && !textureBudget)
                     continue;
                 if (aged)
                     ++m_evictedAged;
@@ -5934,6 +6024,8 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
                     m_knownMeshes.erase(c.id);
                 }
             }
+            if (sample)
+                m_textureUse.resident = r->textureBytes;
             // A scene that needs more than the budget: looked at again later
             // (not every frame); under pressure, after the next heap reading.
             if (overBudget && cached > m_cacheBudget)
@@ -6130,6 +6222,8 @@ float4 main(float4 vUV : TEXCOORD0, uniform sampler2D uSrc, uniform sampler2D uS
         };
         std::vector<Candidate> m_candidates;
         std::unordered_set<uint64_t> m_keepMeshes, m_keepTextures;
+        native_renderer::TextureUse m_textureUse;
+        uint64_t m_textureBudget = 0;
         uint64_t m_cacheBudget = ~0ull, m_heapHigh = 0, m_heapLimit = 0, m_flushBytes = 0, m_heap = 0;
         uint64_t m_nextBudget = 0, m_nextPressure = 0;
         uint64_t m_recUploadBytes = 0, m_frameUploadBytes = 0, m_uploadPeak = 0;
