@@ -173,9 +173,10 @@ and ran them apart from their authors. No serious defect was found. Codex took n
 | The route with the pack: OpenGL on `e36d2a0`, OpenGL and Vulkan on `4256fa0` | 277 textures replaced in each, no load failure, clean exits |
 | Peak working set with the pack | 1,302 MB on `e36d2a0`. On `4256fa0`, with the automatic 1K limit: 861 MB on OpenGL, 760 MB on Vulkan |
 
-**No claim about pauses.** Each of these runs had isolated pauses of 1.4 to 2.4 s. Two control runs without a pack, one on `4256fa0` and
-one on the proof of concept build, had them too (2.4 and 1.6 s), at other moments and with the whole PC's CPU busy. So they are
-not caused by these changes, and these runs cannot confirm the earlier smooth ones either. Repeat the measurement on a quiet PC.
+**Pauses.** Most of these runs had isolated pauses of 1.4 to 2.4 s, and so did control runs without a pack, one of them on the proof
+of concept build. The cause was the test PC: Windows kept detecting its external monitor again. Its log has 16 such moments during the
+ten runs of that morning, 15 followed by a pause 2 to 4 s later and one after 7 s. The one run without any, on `579c1a7` with the pack and OpenGL, had no pause
+above 83 ms after the first second (8,961 pictures, 99.9% within 33.3 ms). Check the DeviceSetupManager log before blaming the game.
 
 ### Codex review of the integrated branch
 
@@ -190,3 +191,6 @@ the logs of these runs reaches that width, in any level, so the code stays as it
 Checked with the correction: `texture_stream` fails without it, the seven native tests pass, and one OpenGL run with 128 MB for
 textures ended cleanly with no failure. In its log, 10 textures went from `waiting` to `replaced`. Codex
 read the correction too, and its two small findings are included.
+
+The streaming thread (Claude) then read `579c1a7` and built it apart: the seven native tests pass, and the route ran with the pack and
+OpenGL with the normal budget (277 textures replaced) and with 128 MB. Clean exits and no load failure in both.
