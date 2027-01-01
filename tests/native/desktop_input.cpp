@@ -17,6 +17,7 @@ namespace fixture {
     Vector2 delta{};
     float wheel = 0.0f;
     float dt = 1.0f/60.0f;
+    double seconds = 0.0; // advances by dt at each poll
     ps2pad::GamepadState physical[GLFW_JOYSTICK_LAST + 1];
     const char *padNames[GLFW_JOYSTICK_LAST + 1]{
         "Controller", "Wireless Controller", "Sony virtual controller", "Controller",
@@ -33,7 +34,7 @@ namespace fixture {
     const auto host = std::this_thread::get_id();
     void onHost() { assert(std::this_thread::get_id() == host); }
     void clear() { std::memset(keys, 0, sizeof(keys)); std::memset(mouse, 0, sizeof(mouse)); delta = {}; wheel = 0.0f; }
-    void poll() { ps2pad::pollGamepads(); desktop_input::poll(menu); }
+    void poll() { seconds += dt; ps2pad::pollGamepads(); desktop_input::poll(menu); }
     void neutral() { clear(); poll(); }
     uint16_t packet(uint8_t (&data)[32]) {
         std::thread guest([&] { PSPadBackend pad; assert(pad.readState(0,0,data,32)); });
@@ -73,8 +74,7 @@ void DisableCursor() { fixture::onHost(); fixture::cursor = true; }
 void EnableCursor() { fixture::onHost(); fixture::cursor = false; }
 Vector2 GetMouseDelta() { fixture::onHost(); return fixture::delta; }
 float GetMouseWheelMove() { fixture::onHost(); return fixture::wheel; }
-float GetFrameTime() { fixture::onHost(); return fixture::dt; }
-double GetTime() { return 0; }
+double GetTime() { return fixture::seconds; }
 }
 namespace hostmenu { bool inputBlocked() { return fixture::menu; } }
 
@@ -467,7 +467,7 @@ int main(int argc, char **argv)
     delta = {0.45f, 0.0f}; poll(); assert(prompt() == PromptStyle::Xbox);
     ps2pad::pollGamepads();
     desktop_input::gamepadActivity(PromptStyle::Xbox);
-    delta = {3.0f, 0.0f}; desktop_input::poll(menu);
+    delta = {3.0f, 0.0f}; seconds += dt; desktop_input::poll(menu);
     assert(desktop_input::mouseMotion().x == 0.0f);
     delta = {3.0f, 0.0f}; poll(); assert(prompt() == PromptStyle::Keyboard);
     delta = {}; poll(); assert(prompt() == PromptStyle::Keyboard); // stick held, no new input

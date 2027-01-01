@@ -162,6 +162,12 @@ void poll(bool menuBlocked)
 #endif
 {
     const bool reset = resetPending.exchange(false);
+    // Time since the mouse was last read. Not GetFrameTime(): the window polls
+    // more often than it draws while it holds an unchanged picture.
+    static double lastPoll = 0.0;
+    const double now = GetTime();
+    const float sincePoll = static_cast<float>(now - lastPoll);
+    lastPoll = now;
     const bool padActivity = pendingPad;
     pendingPad = false;
     if (reset) waitingRelease = true;
@@ -222,7 +228,7 @@ void poll(bool menuBlocked)
             if (captured && !changed) {
                 const Vector2 delta = GetMouseDelta();
                 // Convert relative motion to stick velocity, independent of host FPS.
-                const float scale = sensitivity / (std::clamp(GetFrameTime(), 0.001f, 0.1f) * 600.0f);
+                const float scale = sensitivity / (std::clamp(sincePoll, 0.001f, 0.1f) * 600.0f);
                 const float mouseX = delta.x * scale * (invertX ? -1 : 1);
                 const float mouseY = delta.y * scale * (invertY ? -1 : 1);
                 if (delta.x != 0) x = mouseX;

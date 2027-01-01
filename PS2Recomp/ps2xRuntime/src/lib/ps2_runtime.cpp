@@ -535,6 +535,9 @@ public:
         // The async task owns the pixels. Its future waits for the last write at shutdown.
     }
 
+    // A key press that only a drawn frame can serve.
+    bool pending() const { return m_pendingRequests || m_fence; }
+
     bool captureRequested()
     {
         if (m_fence)
@@ -3925,11 +3928,6 @@ void PS2Runtime::run()
     const bool reuseNativeFrame = androidReusesNativeFrame();
     const char *sharedFrameWait = std::getenv("SOTC_ANDROID_SHARED_WAIT");
     const bool waitForAndroidFrame = sharedFrameWait && std::strcmp(sharedFrameWait, "1") == 0;
-    // SOTC_ANDROID_HOLD_REPEATS=0: draw and swap an unchanged picture again at
-    // every turn of this loop, as before (to compare).
-    const char *holdRepeats = std::getenv("SOTC_ANDROID_HOLD_REPEATS");
-    const bool holdRepeatedPictures = !holdRepeats || std::strcmp(holdRepeats, "0") != 0;
-    desktop_video::HeldPicture heldPicture;
     uint64_t androidHeldTurns = 0;
     const bool logAndroidFrames = native_renderer::detail::androidFrameStatsEnabled();
     native_renderer::detail::AndroidFrameStats lastAndroidFrameStats;
@@ -3940,6 +3938,15 @@ void PS2Runtime::run()
     std::vector<double> androidRealFrameGaps;
     uint64_t androidUploads = 0, androidSharedFrames = 0, androidReusedFrames = 0;
     uint64_t androidFreshWaits = 0, androidFreshHits = 0;
+#endif
+#if defined(PS2X_DESKTOP_VIDEO) && (defined(__ANDROID__) || (defined(_WIN32) && !defined(__linux__)))
+    // Android and Windows: the window does not swap an unchanged picture again.
+    // Windows Intel drivers keep the GL lock through a swap's vsync wait, so
+    // repeats left the render thread one GL call per refresh (4 FPS).
+    // SOTC_ANDROID_HOLD_REPEATS=0 (both platforms): swap at every turn, as before.
+    const char *holdRepeats = std::getenv("SOTC_ANDROID_HOLD_REPEATS");
+    const bool holdRepeatedPictures = !holdRepeats || std::strcmp(holdRepeats, "0") != 0;
+    desktop_video::HeldPicture heldPicture;
 #endif
     while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
     {
@@ -4839,22 +4846,32 @@ void PS2Runtime::run()
         hostFrame = !nativeOnScreen ? gsPresentation : midpoint.id ?
             desktop_video::PresentedFrame{desktop_video::FrameSource::Generated, nativeRevision * 8u + generatedStep} :
             desktop_video::PresentedFrame{desktop_video::FrameSource::Native, nativeRevision};
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || (defined(_WIN32) && !defined(__linux__))
         const auto &panelVideo = hostmenu::settings();
+#if defined(__ANDROID__)
+        const unsigned surface = sotcAndroidSurfaceGeneration();
+#else
+        constexpr unsigned surface = 0;
+#endif
         const desktop_video::PanelPicture panelPicture{
-            hostFrame, sotcAndroidSurfaceGeneration(), GetScreenWidth(), GetScreenHeight(),
+            hostFrame, surface, GetScreenWidth(), GetScreenHeight(),
             panelVideo.screenMode.load(std::memory_order_relaxed), panelVideo.upscaleFsr, native_renderer::tuning().fxaa,
             panelVideo.showFps.load(std::memory_order_relaxed)};
         // What drawHostFrame puts over the picture, and what may change
         // without a new one.
-        const bool panelOverlay = hostmenu::isOpen() || savestates::busy() || ps2x::achievements::drawsToast() ||
-                                  m_debugUiInitialized || coop::role() != coop::Role::Off;
+        bool panelOverlay = hostmenu::isOpen() || savestates::busy() || ps2x::achievements::drawsToast() ||
+                            m_debugUiInitialized || coop::role() != coop::Role::Off;
+#if !defined(__ANDROID__)
+        panelOverlay |= screenshots && screenshots->pending();
+#endif
         // The counter in the corner counts whole seconds while it is drawn.
         const bool heldTurn = holdRepeatedPictures && nativeOnScreen && sharedNative.texture != 0 && !frameGeneration &&
                               GetTime() - fpsWindowStart < 1.0 && heldPicture.hold(panelPicture, panelOverlay);
         if (heldTurn)
         {
+#if defined(__ANDROID__)
             ++androidHeldTurns;
+#endif
             // Up to one refresh, ending as soon as the game's next picture is
             // there: it no longer waits for the repeat of the old one.
             native_renderer::waitPresentationFrame(nativeRevision, 16000u);
@@ -4874,6 +4891,8 @@ void PS2Runtime::run()
 #endif
 #if defined(__ANDROID__)
         ps2x::android::setSharedGlesFrameVisible(nativeOnScreen && sharedNative.texture != 0);
+#endif
+#if defined(PS2X_DESKTOP_VIDEO) && (defined(__ANDROID__) || (defined(_WIN32) && !defined(__linux__)))
         if (!heldTurn)
             heldPicture.presented(panelPicture, panelOverlay || drewOverMessage);
 #endif
