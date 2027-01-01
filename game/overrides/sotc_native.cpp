@@ -616,6 +616,20 @@ namespace sotc_native
         return key;
     }
 
+    uint32_t ramSpan(uint32_t address, uint32_t size)
+    {
+        // Accept only main RAM and its EE direct/uncached aliases. The
+        // normal word() mask alone would turn corrupt/IO pointers into
+        // unrelated RAM, and a CLUT must fit without crossing RAM's end.
+        if (address >= 0x20000000u && address < 0x40000000u)
+            address &= 0x1FFFFFFu;
+        else if (address >= 0x80000000u && address < 0xC0000000u)
+            address &= 0x1FFFFFFFu;
+        if (!address || (address & 3u) || size > 0x2000000u || address > 0x2000000u - size)
+            return 0;
+        return address;
+    }
+
     // texTransResolve (0x10a7fe8..0x10a7ff8) uploads the active CLUT at
     // *(NTO2 + 0xc) + 0xc, not the immutable palette at NTO2 + *(+0x18).
     // texScaleClutAlpha writes a base copy at work+0x40; texClutScrollOne
@@ -624,19 +638,6 @@ namespace sotc_native
     // fallback before the texture work has been initialized.
     uint32_t textureClut(uint32_t header, uint32_t bytes)
     {
-        const auto ramSpan = [](uint32_t address, uint32_t size) -> uint32_t
-        {
-            // Accept only main RAM and its EE direct/uncached aliases. The
-            // normal word() mask alone would turn corrupt/IO pointers into
-            // unrelated RAM, and a CLUT must fit without crossing RAM's end.
-            if (address >= 0x20000000u && address < 0x40000000u)
-                address &= 0x1FFFFFFu;
-            else if (address >= 0x80000000u && address < 0xC0000000u)
-                address &= 0x1FFFFFFFu;
-            if (!address || (address & 3u) || size > 0x2000000u || address > 0x2000000u - size)
-                return 0;
-            return address;
-        };
         header = ramSpan(header, 0x20u);
         if (!header)
             return 0;
@@ -654,12 +655,15 @@ namespace sotc_native
     // thread): its format, the palette (CSM1 order undone), and the bytes of
     // every level from the pixels' address on (and what a level's swizzled
     // read reaches past them).
+    namespace pcsx2 = sotc_pcsx2_textures;
+
     struct TexSource
     {
         uint32_t header = 0, psm = 0, width = 0, height = 0, levels = 1;
         uint8_t swizzleBits = 0;
         uint32_t palette[256] = {};
         std::vector<uint8_t> pixels;
+        std::optional<pcsx2::Animation> animation;
     };
 
     // GS memory as an 8-bit / 4-bit texture reads it after a PSMCT32 upload
@@ -731,11 +735,25 @@ namespace sotc_native
                 const uint32_t from = entries == 256u ? ((i & ~0x18u) | ((i & 8u) << 1) | ((i & 16u) >> 1)) : i;
                 src.palette[i] = word(clut + from * 4u);
             }
+            // See decomp_texanim.cpp: the state is at +0x0c, the parameters start at +0x20.
+            const uint32_t record = entries == 16u ? ramSpan(header, 0x74u) : 0u;
+            const uint32_t state = record ? ramSpan(word(record + 0xCu), 0x44u) : 0u;
+            const uint32_t source = state ? ramSpan(word(state + 0x40u), 64u) : 0u;
+            if (source && word(record + 0x6Cu))
+            {
+                pcsx2::Animation a{{}, word(record + 0x60u), word(record + 0x64u), word(record + 0x68u),
+                                   static_cast<int32_t>(word(record + 0x6Cu)), word(record + 0x70u) != 0u};
+                if (a.lo > a.hi)
+                    std::swap(a.lo, a.hi);
+                for (uint32_t i = 0; i < 16u; ++i)
+                    a.source[i] = word(source + i * 4u);
+                src.animation = a;
+            }
         }
         size_t at = 0, reach = 0;
         for (uint32_t level = 0, w = src.width, h = src.height; level < src.levels && w >= 1u && h >= 1u; ++level, w /= 2u, h /= 2u)
         {
-            const size_t bytes = src.psm == 0x00u ? static_cast<size_t>(w) * h * 4u : (src.psm == 0x13u ? static_cast<size_t>(w) * h : static_cast<size_t>(w) * h / 2u);
+            const size_t bytes = src.psm == 0x00u ? static_cast<size_t>(w) * h * 4u : (src.psm == 0x13u ? static_cast<size_t>(w) * h : (static_cast<size_t>(w) * h + 1u) / 2u);
             size_t read = bytes;
             if (src.psm != 0x00u && ((src.swizzleBits >> level) & 1u))
                 read = static_cast<size_t>(std::max(w / 2u, 1u)) * std::max(src.psm == 0x13u ? h / 2u : h / 4u, 1u) * 4u;
@@ -878,14 +896,12 @@ namespace sotc_native
         return true;
     }
 
-    namespace pcsx2 = sotc_pcsx2_textures;
 
-    std::optional<pcsx2::Key> pcsx2Key(const TexSource &src)
+    // Level 0 as the GS reads it: one byte a texel for the indexed formats, RGBA otherwise.
+    std::vector<uint8_t> levelTexels(const TexSource &src)
     {
-        if (!src.psm)
-            return pcsx2::makeKey(0, src.width, src.height, src.pixels.data(), nullptr);
-        if (src.pixels.empty())
-            return std::nullopt;
+        if (src.pixels.empty() || !src.psm)
+            return src.pixels;
         TexSource indexed = src;
         indexed.levels = 1;
         for (uint32_t i = 0; i < 256; ++i)
@@ -893,10 +909,18 @@ namespace sotc_native
         std::vector<uint8_t> pixels;
         uint32_t levels;
         if (!decodeTexture(indexed, pixels, levels))
-            return std::nullopt;
+            return {};
         for (size_t i = 0; i < pixels.size() / 4; ++i)
             pixels[i] = pixels[i * 4];
-        return pcsx2::makeKey(src.psm, src.width, src.height, pixels.data(), src.palette);
+        return pixels;
+    }
+
+    std::optional<pcsx2::Key> pcsx2Key(const TexSource &src)
+    {
+        const auto texels = levelTexels(src);
+        if (texels.empty())
+            return std::nullopt;
+        return pcsx2::makeKey(src.psm, src.width, src.height, texels.data(), src.palette);
     }
 
     void logTextureKey(const std::filesystem::path &path, uint64_t nativeKey, pcsx2::Key id,
@@ -990,6 +1014,7 @@ namespace sotc_native
     {
         // Keep the full texture's scale for replacements, which may be larger
         // than the guest atlas. The renderer can then repeat the cropped region.
+        width = std::min(width, texture.width);
         const uint32_t levels = std::bit_width(std::max(width, texture.height));
         texture.levels = std::min(texture.levels, levels);
         size_t src = 0, dst = 0;
@@ -1051,8 +1076,23 @@ namespace sotc_native
         }
     }
 
+    // Built once, on the thread that loads the textures.
+    const pcsx2::Index &pcsx2Index()
+    {
+        thread_local const auto index = [] {
+            auto pack = pcsx2::buildIndex(mods::replacements());
+            std::fprintf(stderr, "[sotc:textures] PCSX2 pack: %zu files, %zu regions, %zu malformed, %zu duplicates, %zu ignored names\n",
+                         pack.files.size(), pack.regions, pack.malformed, pack.duplicates, pack.ignored);
+            if (!keyLogPath().empty() && !pcsx2::writePackReport(pack, keyLogPath().parent_path() / "texture_pack.csv"))
+                std::fputs("[sotc:textures] cannot write texture_pack.csv\n", stderr);
+            return pack;
+        }();
+        return index;
+    }
+
     std::vector<mods::Entry> findReplacement(const TexSource &src, uint64_t nativeKey,
-                                              const std::optional<pcsx2::Key> &id, std::filesystem::path &file)
+                                              const std::optional<pcsx2::Key> &id, std::filesystem::path &file,
+                                              bool &cycle)
     {
         const auto &folder = mods::replacements();
         if (!id)
@@ -1060,23 +1100,35 @@ namespace sotc_native
             thread_local const auto mapPath = mods::directory("SOTC_TEXTURE_MOD_MAP");
             return mods::nativeEntries(folder, nativeKey, src.width, src.height, mapPath);
         }
-        thread_local const auto index = [&] {
-            auto pack = pcsx2::buildIndex(folder);
-            std::fprintf(stderr, "[sotc:textures] PCSX2 pack: %zu files, %zu duplicates, %zu ignored names\n",
-                         pack.files.size(), pack.duplicates, pack.ignored);
-            return pack;
-        }();
-        const auto match = index.files.find(*id);
-        if (match == index.files.end())
-            return {};
-        file = match->second;
-        mods::Entry entry{mods::mappedImage(folder, file), 0, 0, src.width, src.height, true};
-        if (pcsx2::extension(file.extension().string(), ".png"))
+        const auto &index = pcsx2Index();
+        std::vector<uint8_t> texels;
+        if (!index.files.contains(*id) && index.groups.contains({0, id->palette, id->bits}))
+            texels = levelTexels(src);
+        auto matches = pcsx2::find(index, *id, texels.empty() ? nullptr : texels.data());
+        if (matches.empty() && src.animation)
         {
-            auto dds = file;
-            entry.fallback = mods::mappedImage(folder, dds.replace_extension(".dds"));
+            thread_local pcsx2::Cycles cycles;
+            if (const auto *image = cycles.find(index, *id, *src.animation, src.palette))
+            {
+                cycle = true;
+                matches.push_back({*image, 0, 0, src.width, src.height});
+            }
         }
-        return {std::move(entry)};
+        std::vector<mods::Entry> entries;
+        for (const auto &match : matches)
+        {
+            mods::Entry entry{mods::mappedImage(folder, match.file), match.x, match.y, match.width, match.height, true};
+            if (pcsx2::extension(match.file.extension().string(), ".png"))
+            {
+                auto dds = match.file;
+                entry.fallback = mods::mappedImage(folder, dds.replace_extension(".dds"));
+            }
+            if (!entries.empty())
+                file += "|";
+            file += match.file;
+            entries.push_back(std::move(entry));
+        }
+        return entries;
     }
 
     void requestReplacement(const std::shared_ptr<TexSource> &src, uint64_t key, uint64_t drawKey, uint32_t repeatWidth)
@@ -1113,7 +1165,7 @@ namespace sotc_native
                                   [formats](F f) { return (formats & (1u << unsigned(f))) != 0; }, &dropped, &crowded};
             mods::TextureImage image;
             std::filesystem::path file;
-            bool found = false;
+            bool found = false, cycle = false;
             const auto tryEntries = [&](const std::vector<mods::Entry> &entries) {
                 if (entries.empty())
                     return false;
@@ -1125,18 +1177,18 @@ namespace sotc_native
                 return decodeTexture(*src, original.pixels, original.levels) && original.levels &&
                        mods::compose(original, entries, options, image);
             };
-            bool loaded = tryEntries(findReplacement(*src, key, std::nullopt, file));
+            bool loaded = tryEntries(findReplacement(*src, key, std::nullopt, file, cycle));
             try
             {
-                if (log || (!loaded && !mapped))
+                if (log || (!loaded && !mapped && (!pcsx2Index().files.empty() || !pcsx2Index().groups.empty())))
                     if (const auto id = pcsx2Key(*src))
                     {
                         const char *result = loaded ? "native" : "no_match";
                         if (!loaded && !mapped)
                         {
-                            loaded = tryEntries(findReplacement(*src, key, id, file));
+                            loaded = tryEntries(findReplacement(*src, key, id, file, cycle));
                             if (!file.empty())
-                                result = loaded ? "replaced" : "load_failed";
+                                result = !loaded ? "load_failed" : cycle ? "cycle" : "replaced";
                         }
                         if (log)
                         {
@@ -2790,6 +2842,7 @@ namespace sotc_native
         {0x010A24C0u, 0x010A5270u}, // spriteDrawSpriteTexNoSet .. spriteDrawSpriteST2 (menus, title, map)
         {0x0108A288u, 0x0108A758u}, // drawFrontFog, fadeScreen, drawDemoBar (cinema bars)
         {0x0134B490u, 0x0134B6F8u}, // subtitles (pre-rendered lines, a textured sprite)
+        {0x0135EFB8u, 0x0135F9D8u}, // staff roll of the ending (scrolling glyphs)
         {0x013F6B20u, 0x013F8AA0u}, // all HUD gauge helpers, including the attack-charge ring
         {0x014033F0u, 0x01403558u}, // title menu backdrop
         {0x001C2DD0u, 0x001C30D0u}, // loading indicator (lines)

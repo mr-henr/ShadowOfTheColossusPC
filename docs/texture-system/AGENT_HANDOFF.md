@@ -2,6 +2,20 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-01: phase 4, coverage of the pack
+
+- **Goal:** recognise as much of the reference pack as possible and prove it with the game running.
+- **Findings:** the malformed and region names are safe to use. The pack was made from another edition's waterfall animation,
+  which the phase rule solves. What never appeared is listed in `COMPATIBILITY_REPORT.md`.
+- **Files and functions:** `sotc_pcsx2_textures.h` (`parseEntry`, `find`, `Cycles`), `findReplacement` and `k2D` in
+  `sotc_native.cpp`, `tools/texture_coverage.py`, `tools/qa/texture_tour.cpp`.
+- **Crash:** three runs stopped with 0xC0000005 in the second a sound device changed state, one of them without a pack.
+  See `KNOWN_ISSUES.md`. Start with the device notifications of miniaudio 0.11.21.
+- **Local tools:** `research/coverage` in the workspace: `packtours.sh` runs tours, `look.py` makes sheets of original and
+  pack images, `validated.csv` has the verdicts, `wfcmp.py` and `wflum.py` measure the waterfall.
+- **Tests and results:** `TEST_REPORT.md`, `COMPATIBILITY_REPORT.md`.
+- **Next steps:** a person playing, the PAL edition when a disc is available, the crash.
+
 ## 2026-12-31: phase 5, loading and memory
 
 - **Goal:** play with the complete pack on a 16 GB PC with an integrated GPU, without stutter and with bounded memory.

@@ -7,8 +7,21 @@
   wait was 3.2 s, in a scene that asks for some 75 textures at once. An animated palette shows originals in its first cycle.
 - **Not everything stays compressed:** BC2 and BC7 files without all their mipmaps, BC1 files with transparency and without
   mipmaps, PNG files and native packs become RGBA8. The reference pack has only BC3 and PNG files.
-- **One large texture can exceed the upload limit of a frame:** it is not split. The longest hand-over was 10.5 ms, on Vulkan.
+- **One large texture can exceed the upload limit of a frame:** it is not split. The longest hand-over was 45 ms, on
+  Vulkan, with the PC shared with other programs, and 10.5 ms with the PC free.
 - **Metal has no texture budget** and receives RGBA8, as before.
 - **A new texture limit applies to textures loaded after it.** Those already in memory keep their size until evicted.
-- **Menu text is not replaced:** the port rewrites that texture with its own button prompts.
-- **Ignored pack files:** 63 region names and 231 `0000` names. The log reports the total.
+- **Crash when a sound device comes or goes, with or without a pack:** 0xC0000005 stopped three of some 80 test runs, all on
+  OpenGL: `j1` and `ar2` (pack) inside `RtlAllocateHeap` and `gb0` (no pack) inside `AudioSes.dll`. In all three, Windows
+  logged a change of state of a sound device (`Microsoft-Windows-Audio/Operational`, event 65) in the same second, and
+  another one some two seconds before. The port plays sound through raylib's miniaudio 0.11.21, which stops and starts its
+  device on those events. The exact fault in it is not found, and other runs survived such events. The textures are not involved.
+- **Endless loading in the test tool:** the game can stay on the loading screen after a game over forced outside a fight, and
+  when the tool jumps from area 12 to area 18. Both happen with and without a pack. Not seen outside the tool.
+- **Some hints say something else with the reference pack:** its author rewrote the sheets with the tutorial hints
+  (`9481ab44c0c43f9f`, `ae922d4b9ab32f10`) and left several lines out, so those hints are blank or say another thing.
+- **Button prompts are not replaced:** the port draws its own in the game's text textures.
+- **The waterfall is brighter with the reference pack:** its images are denser than the original. The colour does not change.
+- **PAL edition:** the launcher and the pack importer refuse packs there, and the GS compatibility renderer never uses them.
+  The native renderer has nothing else against it. Not tested, because it needs a European disc; how many names of the
+  reference pack match that edition is unknown.
