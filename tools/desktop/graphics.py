@@ -19,7 +19,7 @@ SCREEN_MODE_COUNT = 4  # matches hostmenu::ScreenMode
 
 # IDs are persisted by native_renderer::Tuning. Keep the older IDs readable.
 GRAPHICS_PROFILES = (
-    ("0", "Baixo"), ("1", "Original"), ("5", "Equilibrado"), ("6", "Aprimorado"), ("7", "Ultra"),
+    ("0", "Baixo"), ("1", "Original"), ("5", "Médio"), ("6", "Alto"), ("7", "Ultra"),
 )
 LEGACY_PROFILES = (("2", "Alto (legado)"), ("3", "Ultra (legado)"))
 QUALITY_KEYS = {
@@ -158,10 +158,15 @@ class Graphics:
             return profile
         return "4" if QUALITY_KEYS.intersection(values) else "1"
 
+    def custom_texture_size(self):
+        # With a pack in use, any size but Automatic differs from every profile.
+        return self.settings().get("texture_quality", "0") != "0"
+
     def save_quality_profile(self, profile):
         if profile in dict(GRAPHICS_PROFILES + LEGACY_PROFILES):
             # The runtime applies the selected preset, then does individual overrides.
-            self._save_settings({"quality_preset": profile}, QUALITY_KEYS)
+            # Without a size, pack textures are Automatic and follow the render scale.
+            self._save_settings({"quality_preset": profile}, QUALITY_KEYS | {"texture_quality"})
 
     def game_settings(self):
         stored = self.settings()

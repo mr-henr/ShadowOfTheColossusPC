@@ -7,4 +7,10 @@
 - Texture packs load in the background, without stopping the game, and compressed textures stay compressed in memory.
 - Texture memory has a limit: 1/16 of the PC's memory, from 512 MB to 4 GB, or `SOTC_TEXTURE_BUDGET_MB`.
 - `SOTC_TEXTURE_MAX_SIZE` limits the texture size and `SOTC_TEXTURE_UPLOAD_MB` the data handed over in each frame.
+- F1 has a Textures page: pack, maximum size, memory limit, background loading, disk cache, preloading, reload and
+  diagnostics. Everything changes during play.
+- The launcher finds packs in `textures/packs` and installs them from a ZIP.
+- Reduced and compressed textures are kept in a disk cache with a size limit.
+- The graphics presets are Low, Original, Medium, High and Ultra, and include the size of pack textures. Settings of
+  earlier versions keep their values.
 - `SOTC_TEXTURE_KEY_LOG` records the textures and palettes a run uses.

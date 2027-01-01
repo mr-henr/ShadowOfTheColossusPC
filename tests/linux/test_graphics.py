@@ -88,6 +88,17 @@ class GraphicsTests(unittest.TestCase):
         self.graphics.save_display(True, 1)
         self.assertEqual(self.graphics.quality_profile(), "6")
 
+    def test_texture_size_belongs_to_the_profile(self):
+        self.graphics.config.parent.mkdir(parents=True)
+        chosen = {"quality_preset": "5", "texture_quality": "4", "texture_pack": "17"}
+        self.graphics.config.write_text("".join(f"{key}={value}\n" for key, value in chosen.items()))
+        self.assertTrue(self.graphics.custom_texture_size())
+        self.graphics.normalize_external_settings()  # every start of the game
+        self.assertEqual(self.graphics.settings(), chosen)
+        self.graphics.save_quality_profile("6")
+        self.assertFalse(self.graphics.custom_texture_size())
+        self.assertEqual(self.graphics.settings(), {"texture_pack": "17", "quality_preset": "6"})
+
     def test_external_preset_replaces_custom_values(self):
         custom = "quality_preset = 4\nrender_scale=2\nmsaa=2\nvolume=7\n"
         self.graphics.config.parent.mkdir(parents=True, exist_ok=True)

@@ -1459,7 +1459,7 @@ class Launcher:
                 available_without_native = key in ("vsync", "cap30", "fxaa", "exact_alpha")
                 widget.set_sensitive(native or available_without_native)
                 widget.set_tooltip_text(None if native or available_without_native else tr("Requer renderizador nativo"))
-            self.quality_profile.set_active_id(self.graphics.quality_profile())
+            self.quality_profile.set_active_id(self.current_quality_profile())
             self.quality_profile.set_sensitive(native)
             self.quality_help.set_text(tr(
                 "A qualidade individual usa as mesmas configurações do menu F1."
@@ -1467,12 +1467,17 @@ class Launcher:
         finally:
             self.syncing_display = False
 
+    def current_quality_profile(self):
+        if self.graphics.custom_texture_size() and not self.library.is_pal and self.texture_mods.preferences()[0]:
+            return "4"
+        return self.graphics.quality_profile()
+
     def save_quality_profile(self, combo):
         if self.busy or self.process or getattr(self, "syncing_display", False):
             return
         profile = combo.get_active_id()
         if profile == "4":
-            active = self.graphics.quality_profile()
+            active = self.current_quality_profile()
             if active != profile:
                 self.syncing_display = True
                 combo.set_active_id(active)

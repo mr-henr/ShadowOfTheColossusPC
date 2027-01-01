@@ -102,8 +102,8 @@
     <string-array name="game_profiles">
         <item>低</item>
         <item>オリジナル</item>
-        <item>バランス</item>
-        <item>高品質</item>
+        <item>中</item>
+        <item>高</item>
         <item>最高</item>
         <item>カスタム</item>
     </string-array>

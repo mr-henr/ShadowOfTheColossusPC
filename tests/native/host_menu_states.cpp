@@ -25,7 +25,7 @@ namespace fixture
     struct Text { std::string value; int x, y, size; };
     std::vector<Text> drawn;
     float wheel = 0;
-    int width = 1024, height = 768;
+    int width = 1024, height = 768, preset = 4; // kPresetCustom
     double clock = 0;
     desktop_input::PromptStyle promptStyle = desktop_input::PromptStyle::PlayStation;
 }
@@ -156,8 +156,8 @@ namespace native_renderer
     }
     void tuningChanged(const TuningItem &) {}
     int tuningChoices(const TuningItem &) { return 0; }
-    void applyPreset(Tuning &, int) {}
-    int matchingPreset(const Tuning &) { return kPresetCustom; }
+    void applyPreset(Tuning &, int preset) { fixture::preset = preset; }
+    int matchingPreset(const Tuning &) { return fixture::preset; }
     bool tuningRestore(const char *key, float value)
     {
         assert(std::strncmp(key, "texture_", 8) && std::strcmp(key, "custom_textures"));
@@ -299,7 +299,7 @@ namespace fixture
 
         // Resetting this page leaves the others alone.
         values.fxaa = true; values.frameCap30 = true;
-        click(action(2));
+        click(action(3));
         assert(values.renderScale == defaults.renderScale && values.fxaa == defaults.fxaa && values.frameCap30);
         values.frameCap30 = false;
 
@@ -459,6 +459,21 @@ namespace fixture
         packs::figures.cacheBytes = 42 * 1024 * 1024;
         key(KEY_DOWN); key(KEY_ENTER);
         assert(packs::pending.clearCache && hasText("42 MB"));
+
+        // The presets include the textures' size: another size is Custom, and choosing a preset returns to Automatic.
+        fixture::preset = native_renderer::kPresetBalanced;
+        s.quality = packs::Automatic;
+        assert(currentPreset() == native_renderer::kPresetBalanced);
+        change(kTextureQuality, 1);
+        assert(s.quality == packs::OriginalSize && currentPreset() == native_renderer::kPresetCustom);
+        const auto quality_rows = rowsOf(kQualityTab);
+        assert(std::any_of(quality_rows.begin(), quality_rows.end(), [](const Row &row) { return row.kind == Row::Setting && row.id == kTextureQuality; }));
+        followPresetTextures();
+        assert(s.quality == packs::Automatic && currentPreset() == native_renderer::kPresetBalanced);
+        s.quality = packs::Max4K;
+        s.enabled = false; // without a pack its size changes nothing
+        assert(currentPreset() == native_renderer::kPresetBalanced);
+        fixture::preset = native_renderer::kPresetCustom;
 
         // The highest pack id survives the float reader, between menu and tuning keys.
         s = {false, 16777215, packs::Max4K, 700, false, true, 7};

@@ -440,8 +440,8 @@ namespace
 #ifdef PS2X_DESKTOP_VIDEO
         {"quality_preset", "Preset", "Predefinição",
 #ifndef __ANDROID__
-         "Sets this page and, with Automatic, the texture size. Low suits weaker GPUs. Ultra needs a strong GPU.",
-         "Ajusta esta página e, no modo Automático, o tamanho das texturas. Baixo serve para GPUs fracas. Ultra exige uma GPU potente."},
+         "Sets this whole page at once, texture size included. Changing any setting below makes it Custom.",
+         "Ajusta esta página inteira de uma vez, com o tamanho das texturas. Mudar qualquer opção abaixo passa para Personalizado."},
 #else
          "Sets the whole page at once. Low suits weak or integrated GPUs, Original is the PS2's picture and Ultra asks for a strong GPU.",
          "Ajusta a página inteira de uma vez. Baixo é para GPUs fracas ou integradas, Original é a imagem do PS2 e Ultra pede uma GPU forte."},
@@ -528,6 +528,10 @@ namespace
             }
             if (tab == kEffectsTab)
                 rows.push_back({Row::Setting, kExactAlpha});
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+            if (tab == kQualityTab)
+                rows.push_back({Row::Setting, kTextureQuality});
+#endif
             rows.push_back({Row::Reset});
         }
 #if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
@@ -817,9 +821,30 @@ namespace
     constexpr int kPresetButtonCount = static_cast<int>(std::size(kPresetButtons));
     const char *presetName(int button)
     {
-        static const char *const en[] = {"Low", "Original", "Balanced", "Enhanced", "Ultra"};
-        static const char *const pt[] = {"Baixo", "Original", "Equilibrado", "Aprimorado", "Ultra"};
+        static const char *const en[] = {"Low", "Original", "Medium", "High", "Ultra"};
+        static const char *const pt[] = {"Baixo", "Original", "Médio", "Alto", "Ultra"};
         return (portuguese() ? pt : en)[button];
+    }
+
+    // The textures' size belongs to the presets: they leave it on Automatic, which follows the render scale.
+    void followPresetTextures()
+    {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        auto settings = texture_packs::settings();
+        settings.quality = texture_packs::Automatic;
+        texture_packs::setSettings(settings);
+#endif
+    }
+
+    // The preset in use, or kPresetCustom.
+    int currentPreset()
+    {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+        const auto settings = texture_packs::settings();
+        if (packChoice(settings) && settings.quality != texture_packs::Automatic)
+            return native_renderer::kPresetCustom;
+#endif
+        return native_renderer::matchingPreset(native_renderer::tuning());
     }
 
     template <class Change>
@@ -853,6 +878,11 @@ namespace
         });
         if (tab == kEffectsTab)
             g_settings.exactAlpha = true;
+        if (tab == kQualityTab)
+        {
+            editTuning([&](native_renderer::Tuning &tuning) { native_renderer::applyPreset(tuning, static_cast<int>(defaults.preset)); });
+            followPresetTextures();
+        }
     }
 
     // A slider's place from 0 to 1.
@@ -1628,20 +1658,20 @@ namespace
         const int font = px.font(17), pad = px(14);
         if (control == Control::Presets)
         {
-            const int preset = native_renderer::matchingPreset(native_renderer::tuning());
-            // Presets of older versions are shown as their closest current one.
-            const int shown = preset == native_renderer::kPresetHigh ? native_renderer::kPresetEnhanced
-                            : preset == native_renderer::kPresetUltra ? native_renderer::kPresetDesktopUltra : preset;
-            const std::string title = std::string(rowLabel(row)) + (preset == native_renderer::kPresetCustom ? " · " : "");
+            const int preset = currentPreset();
+            // Custom, or a preset of an older version, whose values are not those of any button.
+            const bool named = std::find(std::begin(kPresetButtons), std::end(kPresetButtons), preset) == std::end(kPresetButtons);
+            const std::string title = std::string(rowLabel(row)) + (named ? " · " : "");
             ui::text(Face::Medium, title.c_str(), x, y + px(5), font, picked ? ui::kGold : ui::kCream);
-            if (preset == native_renderer::kPresetCustom)
-                ui::text(Face::Medium, T("Custom"), x + ui::measure(Face::Medium, title.c_str(), font), y + px(5), font, value);
+            if (named)
+                ui::text(Face::Medium, preset == native_renderer::kPresetCustom ? T("Custom")
+                             : native_renderer::tuningValueText(native_renderer::tuningItems()[row.id], portuguese()).c_str(), x + ui::measure(Face::Medium, title.c_str(), font), y + px(5), font, value);
             const int gap = px(8), buttonWidth = (width - gap * (kPresetButtonCount - 1)) / kPresetButtonCount;
             for (int i = 0; i < kPresetButtonCount; ++i)
             {
                 const Rectangle area{float(x + i * (buttonWidth + gap)), float(y + px(32)), float(buttonWidth), float(px(44))};
                 hit.choices.push_back(area);
-                drawButton(area, presetName(i), px, !enabled ? Look::Disabled : kPresetButtons[i] == shown ? Look::Chosen : picked ? Look::Picked : Look::Plain);
+                drawButton(area, presetName(i), px, !enabled ? Look::Disabled : kPresetButtons[i] == preset ? Look::Chosen : picked ? Look::Picked : Look::Plain);
             }
             g_rowRects.push_back(hit);
             return;
@@ -2055,6 +2085,7 @@ void update()
                 if (CheckCollisionPointRec(pointer, row.choices[i]))
                 {
                     editTuning([&](native_renderer::Tuning &tuning) { native_renderer::applyPreset(tuning, kPresetButtons[i]); });
+                    followPresetTextures();
                     save();
                 }
             if (!row.choices.empty())
@@ -2108,7 +2139,11 @@ void update()
     if (row.kind == Row::Reset)
         resetTab(g_tab);
     else
+    {
         native_renderer::tuningStep(native_renderer::tuningItems()[row.id], direction);
+        if (control == Control::Presets)
+            followPresetTextures();
+    }
     save();
 }
 

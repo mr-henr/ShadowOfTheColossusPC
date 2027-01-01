@@ -27,16 +27,17 @@ Escolha um perfil na aba **Gráficos** do launcher ou em **F1 → Qualidade**.
 O perfil Original mantém o padrão da versão anterior para novas instalações.
 As configurações existentes são carregadas ao abrir o jogo.
 
-| Perfil | Resolução interna | FXAA | Filtro anisotrópico | Detalhe dos modelos | Reflexão e refração |
-| --- | --- | --- | --- | --- | --- |
-| Baixo | 256 × 224 | Desligado | Bilinear | Jogo | 256 px |
-| Original | 512 × 448 | Desligado | Trilinear | Jogo | 256 px |
-| Equilibrado | 768 × 672 | Ligado | 4× | Jogo | 256 px |
-| Aprimorado | 1280 × 1120 | Ligado | 8× | Um nível acima | 512 px |
-| Ultra | 2048 × 1792 | Ligado | 16× | Máximo | 1024 px |
+| Perfil | Resolução interna | FXAA | Filtro anisotrópico | Detalhe dos modelos | Reflexão e refração | Texturas do pacote |
+| --- | --- | --- | --- | --- | --- | --- |
+| Baixo | 256 × 224 | Desligado | Bilinear | Jogo | 256 px | até 512 |
+| Original | 512 × 448 | Desligado | Trilinear | Jogo | 256 px | até 1K |
+| Médio | 768 × 672 | Ligado | 4× | Jogo | 256 px | até 1K |
+| Alto | 1280 × 1120 | Ligado | 8× | Um nível acima | 512 px | até 2K |
+| Ultra | 2048 × 1792 | Ligado | 16× | Máximo | 1024 px | até 4K |
 
-O filtro anisotrópico usa até o limite do driver. Os perfis Aprimorado e Ultra
-custam mais tempo e memória da GPU. Em F1 é possível ajustar separadamente a
+O filtro anisotrópico usa até o limite do driver. Os perfis Alto e Ultra
+custam mais tempo e memória da GPU. Mudar uma opção da página passa o perfil
+para Personalizado, e as texturas só contam com um pacote ligado. Em F1 é possível ajustar separadamente a
 resolução interna, o FXAA, o filtro, o detalhe dos modelos e o detalhe da água.
 O FXAA atua na imagem do jogo, inclusive nos elementos 2D já compostos pelo
 próprio jogo. A redução de uma imagem interna maior usa a média da área coberta

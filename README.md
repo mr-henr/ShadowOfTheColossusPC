@@ -284,9 +284,10 @@ proportions of the HUD and menus. Pre-rendered movies keep their original framin
 **Original 4:3**, **Stretch**, and **Pixels** remain available. Press **F11** to
 toggle fullscreen and use **F1 → Display and sound** to change the aspect ratio during play.
 
-Under **Graphics → Graphics profile**, choose **Original**, **Balanced**,
-**Enhanced**, or **Ultra**. Profiles adjust internal resolution, FXAA, texture
-filtering, and the level of model and water detail. Use **F1 → Graphics quality** to
+Under **Graphics → Graphics profile**, choose **Low**, **Original**,
+**Medium**, **High**, or **Ultra**. Profiles adjust internal resolution, FXAA, texture
+filtering, the level of model and water detail, and the largest size of a texture
+pack's images. Changing one of these options makes the profile **Custom**. Use **F1 → Graphics quality** to
 change these options during play. [Graphics profile table](docs/SHADERS.md#perfis-gráficos)
 
 Set the window size and **FSR 1** in **Graphics** or **F1 → Display and sound**. Use
