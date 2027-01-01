@@ -99,7 +99,7 @@ USA disc, Windows, Iris Xe, complete Sad Origami pack. Times and memory are in `
 | Pictures of a scene with the pack on, off and on again, both renderers, by eye | The pack's textures, the originals, then the pack's again. Nothing missing |
 | Presets in F1, both renderers | Custom, High, Custom after a change of resolution, Original. The automatic texture size followed |
 | The complete pack installed from a ZIP of 3.8 GB, by the function behind the launcher's button | 1,203 of 1,203 files, same total size, chosen afterwards, nothing left behind. 155 s on a hard disk. A second install was refused |
-| 256 MB limit, 4K, no background loading and preloading, changed together in F1, OpenGL | No crash. Textures went down to the limit and up to 182 kept the original for lack of room. Scenes stopped for up to 4 s, as the option warns, with other work on the PC. Preloading wrote 1.3 GB |
+| 256 MB limit, 4K, no background loading and preloading, changed together in F1, OpenGL | No crash. Textures went down to the limit and up to 182 kept the original for lack of room. Scenes stopped for up to 4 s, with an empty cache and other work on the PC. Preloading wrote 1.3 GB. Repeated after the merge with the cache filled: 0.5 s at worst, 58 to 60 FPS in most scenes, no failures counted. Textures already on screen stay, so memory reached 371 MB until the scene changed |
 | Launcher's Textures page, English and Portuguese | Opened and captured. It found the pack and wrote the list the game reads |
 
 With Vulkan the game's picture is not drawn behind the open F1 menu. That is how the port already worked.
