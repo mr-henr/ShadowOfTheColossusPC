@@ -194,3 +194,33 @@ read the correction too, and its two small findings are included.
 
 The streaming thread (Claude) then read `579c1a7` and built it apart: the seven native tests pass, and the route ran with the pack and
 OpenGL with the normal budget (277 textures replaced) and with 128 MB. Clean exits and no load failure in both.
+
+## Crash when Windows moves the sound, 2027-01-01
+
+USA disc, OpenGL, Windows. The default output of the test PC is the HDMI sound of a TV that disappears and returns about
+every two minutes. Each time, Windows moves the sound to the speakers and back. Three of some 80 earlier runs stopped with
+0xC0000005 in such a second, in `AudioSes.dll` or in the heap.
+
+`tools/qa/audio_reroute.c` opens the device the way raylib does and replays those notifications thousands of times.
+
+| miniaudio | Runs of 20 s that ended cleanly |
+| --- | --- |
+| 0.11.21, bundled with raylib 5.5 | 0 of 6 |
+| 0.11.21 with upstream `4c7021e5` (retry the reset) | 0 of 6 |
+| 0.11.21 with upstream `017f8944` (release the buffer before stopping) | 6 of 6 |
+| 0.11.26 with the guard, as shipped | 26 of 26, about 1,700 moves out and back |
+
+| Other check | Result |
+| --- | --- |
+| `lost` mode: start after a failed move, 0.11.26 without the guard | Segmentation fault |
+| The same with the guard | Refused: `Failed to start backend device` |
+| `watch` mode with the shipped header through one real switch | The data callback went on running after it |
+| Game relinked with the fix, scripted route without a pack, 912 s through 5 real switches off and on | No crash, clean exit |
+
+Earlier versions of the tool left the real Windows notifications on while replaying. The crashes of 0.11.21 came within
+seconds either way, but the fixed header then hung a few times, and once crashed without a recorded stack. Stacks of one
+hang show the replay and a real notification in miniaudio at once; two hangs checked fell on a real switch. The tool now
+mutes the real ones. That Windows never delivers two at once is an assumption.
+
+Not checked: whether the sound is audible after a switch in the game (the tests run muted), a pack in the fixed build,
+a PC without any output left, Vulkan, Linux, Android and macOS.

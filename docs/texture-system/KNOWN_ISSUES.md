@@ -13,11 +13,12 @@
 - **A new memory limit applies to textures loaded after it.** Another maximum size loads them all again.
 - **Single pack from the environment:** a run with only `SOTC_TEXTURE_MOD_DIR` saves that pack over the player's choice.
 - **Switching in a fight:** a colossus' death mask can miss one frame after a switch.
-- **Crash when a sound device comes or goes, with or without a pack:** 0xC0000005 stopped three of some 80 test runs, all on
-  OpenGL: `j1` and `ar2` (pack) inside `RtlAllocateHeap` and `gb0` (no pack) inside `AudioSes.dll`. In all three, Windows
-  logged a change of state of a sound device (`Microsoft-Windows-Audio/Operational`, event 65) in the same second, and
-  another one some two seconds before. The port plays sound through raylib's miniaudio 0.11.21, which stops and starts its
-  device on those events. The exact fault in it is not found, and other runs survived such events. The textures are not involved.
+- **Sound after a failed move (Windows):** if Windows moves the sound and the new output cannot be opened, the game now
+  goes on without crashing but can stay silent until it is restarted
+  ([miniaudio 1194](https://github.com/mackron/miniaudio/issues/1194)). Provoked only in the test tool. Linux, Android
+  and macOS keep the miniaudio 0.11.21 that raylib bundles; the crash was a WASAPI one, and they were not tested.
+- **Two sound notifications at once (Windows):** miniaudio does not protect all of its rerouting against that, also in
+  0.11.26. It assumes Windows delivers one at a time. Only the test tool has produced the overlap.
 - **Endless loading in the test tool:** the game can stay on the loading screen after a game over forced outside a fight, and
   when the tool jumps from area 12 to area 18. Both happen with and without a pack. Not seen outside the tool.
 - **Some hints say something else with the reference pack:** its author rewrote the sheets with the tutorial hints

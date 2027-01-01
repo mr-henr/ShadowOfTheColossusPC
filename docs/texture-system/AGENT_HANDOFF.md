@@ -2,6 +2,22 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-01: crash when Windows moves the sound
+
+Branch `claude/audio-device-crash`, from the integration branch with phases 4 and 6.
+
+- **Goal:** find the cause of the rare 0xC0000005 and fix it.
+- **Findings:** miniaudio 0.11.21 returns early from a failed stop with a buffer of the old stream still mapped, and after
+  the move writes through it. Upstream `017f8944` alone fixes it. The sound device was the HDMI output of a TV.
+- **Files and functions:** `ps2xRuntime/cmake/RaylibWindowsAudio.cmake` (miniaudio 0.11.26 and a guard in
+  `ma_device_start__wasapi_nolock`), its include in `ps2xRuntime/CMakeLists.txt`, `tools/qa/audio_reroute.c`.
+- **Tests and results:** `TEST_REPORT.md`.
+- **Review:** Codex confirmed the cause and asked for the guard and for a check of the tool's threads.
+- **Local tools:** `research/audio-crash` in the workspace: library variants, logs and thread stacks.
+- **Problems:** `KNOWN_ISSUES.md`. A published compiler kit still holds the old `libraylib.a`: the release that carries
+  this fix must build a fresh kit.
+- **Next steps:** merge the pull request. Check the sound by ear after a switch.
+
 ## 2027-01-01: phase 6, menu, sizes, disk cache and presets
 
 Branch `codex/texture-menu`, with `codex/texture-pack-coverage` merged in. Codex wrote the first version and reviewed the rest; Claude
