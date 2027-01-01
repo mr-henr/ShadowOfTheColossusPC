@@ -253,3 +253,24 @@ from a clean extraction by calling the launcher's own actions from the packaged 
 | Open the launcher again | Disc ready to play, pack kept |
 
 Not checked: mouse use of the file dialogs, a visible or full-screen game, sound, Vulkan with this package, another PC.
+
+## Play test of the delivered folder, 2027-01-01
+
+Same folder and build as above, opened with `Jogar.cmd` in a visible window, Play clicked in the launcher. Audio was
+checked by reading the peak level of the game's own audio session on each output device; nothing was recorded.
+
+The F1 menu and the fight were driven in a private test build: the delivered libraries relinked with
+`tools/qa/texture_tour.cpp` and a scripted controller (`--wrap` of `readHostGamepad` and `EndDrawing`), with the
+launcher's environment and a copy of the player folder.
+
+| Check | Result |
+| --- | --- |
+| Sound on the delivered game, 4 real switches of the output by an HDMI TV | Moved to the laptop speakers and back each time, with signal on both; no crash |
+| Time attack against the 1st colossus, F1 opened with Select+Start | Menu drawn over the fight |
+| Controller in the menu: preset Medium, Textures page, every row down to Diagnostics | Worked |
+| Pack switched to Original and back during the fight | Textures changed both ways; 0 failed, 0 dropped |
+| Frame rate in the fight, Medium with the pack, no pictures taken | 27 of 29 windows of 5 s at 55 FPS or more; the dips (31 FPS at worst) were at TV switches |
+| Opening cinematic with no input, delivered game and official 1.2.46 runtime, with and without the pack | 4 to 5 FPS in all of them |
+
+Not checked: a physical controller, mouse and keyboard in the delivered window, what a person sees and hears, a fight
+played by a person, save states while switching, Vulkan, the other 15 colossi with Medium.
