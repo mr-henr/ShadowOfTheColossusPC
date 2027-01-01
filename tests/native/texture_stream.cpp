@@ -231,6 +231,7 @@ int main(int argc, char **argv)
     stream.deliver();
     barrier(22, sotc_texture_stream::MB);
     assert(tries == 2 && stream.status().reduced == 2);
+    const auto replaced = stream.status().replaced;
     usage = {0, 0, usage.sample + 1};
     stream.deliver();
     barrier(23, 64 * sotc_texture_stream::MB - 4);
@@ -241,6 +242,7 @@ int main(int argc, char **argv)
     barrier(24, 64 * sotc_texture_stream::MB);
     assert(tries == 3);
     assert(uploads.back() == 20);
+    assert(stream.status().replaced == replaced); // the full size of the same texture
 
     // Refused for lack of room: kept for later, not a failure.
     {

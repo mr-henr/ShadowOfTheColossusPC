@@ -89,12 +89,14 @@ namespace sotc_texture_stream
             Clock::time_point start;
             Job job;
             uint64_t room = 0; // what a retry waited for
+            bool again = false; // a smaller version was delivered
         };
         struct Ready
         {
             uint64_t generation, id;
             Clock::time_point start;
             TextureImage image;
+            bool again;
         };
 
         // Reduced or refused for lack of room: tried again when there is twice as much.
@@ -102,6 +104,7 @@ namespace sotc_texture_stream
         {
             Job job;
             uint64_t room;
+            bool again;
         };
 
         std::mutex mutex;
@@ -161,7 +164,7 @@ namespace sotc_texture_stream
                 }
                 if (known)
                 {
-                    pending.push_back({generation, it->first, Clock::now(), std::move(it->second.job), it->second.room});
+                    pending.push_back({generation, it->first, Clock::now(), std::move(it->second.job), it->second.room, it->second.again});
                     wake.notify_all();
                     sent = true;
                 }
@@ -232,12 +235,12 @@ namespace sotc_texture_stream
                 {
                     // Each try doubles it, so a full budget cannot reload a file for ever.
                     const uint64_t tried = std::max({MB / 2, room, next.room});
-                    waiting[next.id] = {std::move(next.job), tried > UINT64_MAX / 2 ? UINT64_MAX : tried * 2};
+                    waiting[next.id] = {std::move(next.job), tried > UINT64_MAX / 2 ? UINT64_MAX : tried * 2, next.again};
                 }
                 next.job = {};
                 if (image)
                 {
-                    ready.push_back({next.generation, next.id, next.start, std::move(*image)});
+                    ready.push_back({next.generation, next.id, next.start, std::move(*image), next.again});
                     readyBytes += ready.back().image.bytes.size();
                 }
                 else
@@ -290,10 +293,15 @@ namespace sotc_texture_stream
                     ++failed;
                 else
                 {
-                    ++delivered;
                     uploaded += bytes;
                     sent += bytes;
-                    waitMs += Ms(end - item.start).count();
+                    if (!item.again)
+                    {
+                        ++delivered;
+                        waitMs += Ms(end - item.start).count();
+                    }
+                    if (const auto it = waiting.find(item.id); it != waiting.end())
+                        it->second.again = true;
                     worst = std::max(worst, Ms(end - start).count());
                     longest = std::max(longest, Ms(end - item.start).count());
                 }

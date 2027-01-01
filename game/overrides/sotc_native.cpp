@@ -924,14 +924,15 @@ namespace sotc_native
         return pcsx2::makeKey(src.psm, src.width, src.height, texels.data(), src.palette);
     }
 
-    void logTextureKey(const std::filesystem::path &path, uint64_t nativeKey, pcsx2::Key id,
+    void logTextureKey(const std::filesystem::path &path, uint64_t generation, uint64_t nativeKey, pcsx2::Key id,
                        const TexSource &src, const char *result, const std::filesystem::path &file)
     {
         static std::mutex mutex;
         std::lock_guard lock(mutex);
-        static std::unordered_set<pcsx2::Key, pcsx2::KeyHash> seen;
+        // Another pack, or more memory, can change the result.
+        static std::set<std::tuple<uint64_t, std::string, std::string>> seen;
         static std::ofstream log(path, std::ios::app | std::ios::ate);
-        if (!log || !seen.insert(id).second)
+        if (!log || !seen.emplace(generation, pcsx2::formatName(id), result).second)
             return;
         if (log.tellp() == 0)
             log << "native_key,pcsx2_name,width,height,psm,levels,result,file,palette\n";
@@ -1359,7 +1360,7 @@ namespace sotc_native
             }
             for (const auto &row : logs)
                 if (row.generation == g_activePack->generation)
-                    logTextureKey(keyLogPath(), row.key, row.id, *row.src, row.result, row.file);
+                    logTextureKey(keyLogPath(), row.generation, row.key, row.id, *row.src, row.result, row.file);
         }
     }
 
@@ -1373,7 +1374,7 @@ namespace sotc_native
                 try
                 {
                     if (const auto id = pcsx2Key(*src))
-                        logTextureKey(keyLogPath(), key, *id, *src, "original", {});
+                        logTextureKey(keyLogPath(), 0, key, *id, *src, "original", {});
                 }
                 catch (const std::exception &)
                 {
@@ -1410,12 +1411,12 @@ namespace sotc_native
                 if (log || (!loaded && !mapped && (!pcsx2Index(*pack).files.empty() || !pcsx2Index(*pack).groups.empty())))
                     if (const auto id = pcsx2Key(*src))
                     {
-                        const char *result = loaded ? "native" : "no_match";
+                        const char *result = loaded ? "native" : crowded ? "waiting" : "no_match";
                         if (!loaded && !mapped)
                         {
                             loaded = tryEntries(findReplacement(*pack, *src, key, id, file, cycle));
                             if (!file.empty())
-                                result = !loaded ? "load_failed" : cycle ? "cycle" : "replaced";
+                                result = loaded ? cycle ? "cycle" : "replaced" : crowded ? "waiting" : "load_failed";
                         }
                         if (log)
                         {
