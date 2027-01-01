@@ -124,7 +124,7 @@ int main(int argc, char **argv) {
         device.wasapi.pRenderClient = NULL;
         ma_result result = ma_device_start(&device);
         printf("start returned %s\n", ma_result_description(result));
-        return result == MA_SUCCESS;
+        return result != MA_FAILED_TO_START_BACKEND_DEVICE;
     }
 
     if (!strcmp(argv[1], "watch")) {
@@ -137,13 +137,13 @@ int main(int argc, char **argv) {
         device.wasapi.notificationClient.lpVtbl = &logged;
         HANDLE h[8];
         for (int i = 0; i < threads; i++)
-            h[i] = CreateThread(NULL, 0, storm, (void *)(uintptr_t)(i + 1), 0, NULL);
+            if (!(h[i] = CreateThread(NULL, 0, storm, (void *)(uintptr_t)(i + 1), 0, NULL))) return 7;
         for (int i = 0; i < seconds; i++) {
             Sleep(1000);
             if (i % 5 == 0) printf("t=%d cycles=%ld callbacks=%ld state=%d\n", i, cycles, callbacks, (int)ma_device_get_state(&device));
         }
         InterlockedExchange(&deadline_passed, 1);
-        if (WaitForMultipleObjects(threads, h, TRUE, 30000) == WAIT_TIMEOUT) {
+        if (WaitForMultipleObjects(threads, h, TRUE, 30000) != WAIT_OBJECT_0) {
             stamp("TIMEOUT: a notification thread is stuck");
             if (IsDebuggerPresent()) DebugBreak();
             return 6; /* the device is still in use, so do not tear it down */
