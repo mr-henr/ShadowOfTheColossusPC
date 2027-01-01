@@ -121,8 +121,8 @@ The same rule also serves one phase of the particle `e2e61433d29160dd`, next to 
 ### Review
 
 Codex reviewed `2c454c5`: six findings. Two reads past the end of very small textures were corrected in `f191b20` and the
-others were accepted or documented. It had no credits left to review `f191b20`, `139b1a4` and `e2aba9c`, so nobody but their
-author read those three.
+others were accepted or documented. It had no credits left to review `f191b20`, `139b1a4` and `e2aba9c`; the streaming thread
+(Claude) reviewed those, see "Integration of phases 4 and 6".
 
 ### Not tested
 
@@ -154,7 +154,25 @@ pack's cache, and a ZIP was extracted inside the packs folder. One is left: the 
 show or reset the texture size with the presets.
 
 After that, `codex/texture-pack-coverage` was merged in and textures waiting for memory stopped counting as failures.
-Claude checked those two changes; Codex was not available, so they have no independent review yet.
+Codex was not available for those two changes; the streaming thread (Claude) reviewed them, see below.
 
 Not tested: PAL, Android, Linux and macOS builds, packs with `texture-map.json` in the game, the cost of
 preloading on a quiet PC, a gamepad in the new page, colossus fights and save states while switching.
+
+## Integration of phases 4 and 6, 2027-01-01
+
+The streaming thread (Claude) read pull requests 2 and 3 of the fork whole, most carefully the commits Codex could not read, and built
+and ran them apart from their authors. No serious defect was found. Codex took no part in this review.
+
+| Check | Result |
+| --- | --- |
+| Functions behind the staff roll range | `0x0135EFB8` to `0x0135F9D8` holds exactly three functions: a glyph, a line and the roll. They draw nothing else |
+| Coverage report, made again from the 79 logs | Same counts: 1,038 of 1,183 |
+| The five native tests on `e36d2a0`, the seven on `4256fa0`, nine Python tests | Passed |
+| `test_graphics.py` on the merged code, Windows | 42 tests. The same six errors, all in cases that need Linux |
+| The route with the pack: OpenGL on `e36d2a0`, OpenGL and Vulkan on `4256fa0` | 277 textures replaced in each, no load failure, clean exits |
+| Peak working set with the pack | 1,302 MB on `e36d2a0`. On `4256fa0`, with the automatic 1K limit: 861 MB on OpenGL, 760 MB on Vulkan |
+
+**No claim about pauses.** Each of these runs had isolated pauses of 1.4 to 2.4 s. Two control runs without a pack, one on `4256fa0` and
+one on the proof of concept build, had them too (2.4 and 1.6 s), at other moments and with the whole PC's CPU busy. So they are
+not caused by these changes, and these runs cannot confirm the earlier smooth ones either. Repeat the measurement on a quiet PC.
