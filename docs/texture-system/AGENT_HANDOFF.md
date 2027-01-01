@@ -95,3 +95,16 @@ reviewed, corrected and tested.
 - **Problems:** `KNOWN_ISSUES.md`.
 - **Next steps:** proof of concept, then the comparative analysis and architecture. Measure higher internal resolutions
   before judging the cost of 4K textures.
+
+## 2027-01-01: slow opening cinematic
+
+- **Goal:** find why the opening ran at 4 to 5 FPS, also with the official runtime, and fix it in the fork.
+- **Findings:** an Intel driver stall of the render thread while the window re-swaps an unchanged picture with VSync on.
+  Not the pack, the resolution or the effects. Upstream has the same code, so it is a candidate to send upstream.
+- **Files and functions:** window loop of `PS2Runtime::run` (`HeldPicture` on Windows), `DesktopGlScreenshots::pending`,
+  `achievements::drawsToast`, mouse timing in `desktop_input.cpp`, `tests/native/desktop_input.cpp`.
+- **Local tools:** `research/slow-opening` in the workspace: `run.py` runs a game build with the launcher's environment and
+  no input, `sample.sh` takes stacks with gdb, `inst/build.sh` times every GL call, `fix.sh` relinks a changed runtime in
+  under a minute.
+- **Tests and results:** `TEST_REPORT.md`.
+- **Next steps:** the delivered folder still holds the old build. Test Vulkan and another GPU.

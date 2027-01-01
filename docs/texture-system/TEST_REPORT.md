@@ -274,3 +274,31 @@ launcher's environment and a copy of the player folder.
 
 Not checked: a physical controller, mouse and keyboard in the delivered window, what a person sees and hears, a fight
 played by a person, save states while switching, Vulkan, the other 15 colossi with Medium.
+
+## Slow opening, 2027-01-01
+
+Reference PC, OpenGL, VSync on, preset Medium with the reference pack. Test builds relink the delivered libraries; the
+delivered folder was not changed.
+
+**Cause.** With VSync on, the window drew and swapped the same picture again at every refresh, and the Intel driver
+(32.0.101.7095) kept a lock through each swap's vsync wait. Timing every GL call of the render thread showed unrelated
+calls (`glBindFramebuffer`, `glBindTexture`, `glDrawArrays`, `glFenceSync`, `glClientWaitSync`) blocking about 16 ms each,
+while the GPU was about 10% busy. The same scene ran at 60 FPS with VSync off. Effects, render scale, the frame queue and
+the spare shared slot made no difference.
+
+**Fix.** Windows now uses the Android path that does not swap an unchanged picture.
+
+| Check | Before | After |
+| --- | --- | --- |
+| Opening with no input, windowed | 5 to 8 FPS | 59 to 60 FPS |
+| Opening with no input, full screen | 7 to 8 FPS | 59 to 60 FPS |
+| Same build with `SOTC_ANDROID_HOLD_REPEATS=0`, full screen | | 7 to 8 FPS |
+| Scripted route through the menu into the game, full screen | 7 to 8 FPS in the opening, then 60 | 58 to 60 FPS throughout |
+| VSync off, full screen | 60 FPS | 59 to 60 FPS |
+| `frame_output.cpp` native test | | Passed |
+| `desktop_input.cpp` native test, compiled on Windows with rumble stubs | Stops at the gamepad mapping assert | Same; passes with that assert skipped |
+
+Screenshots of the game window showed the opening drawn correctly. The Codex review asked for two corrections, both
+made: mouse speed no longer depends on the last drawn frame's time, and a screenshot key press is not held back.
+
+Not checked: Vulkan, another GPU or PC, Linux, the F1 menu, a physical mouse or controller, what a person sees.

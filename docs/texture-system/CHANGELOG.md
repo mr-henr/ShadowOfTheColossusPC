@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Windows: the opening no longer drops to 5 FPS with VSync on with an Intel driver.
 - Windows: the game no longer crashes when the sound moves to another output, such as an HDMI TV turning off and on.
 - Added agent instructions and the texture system documentation structure.
 - PCSX2 texture packs load from their file names, without `texture-map.json` (proof of concept, `SOTC_TEXTURE_MOD_DIR`).
