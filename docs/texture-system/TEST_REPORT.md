@@ -85,3 +85,27 @@ corrected; the Metal correction is only read, not compiled.
 
 Not tested: Linux, Android and Metal builds, the PAL edition, native packs and `texture-map.json` in the game (only
 `texture_mods` covers their loading), save states with a pack, and everything outside the scripted route.
+
+## Menu, sizes, disk cache and presets, 2026-12-31 and 2027-01-01
+
+USA disc, Windows, Iris Xe, complete Sad Origami pack. Times and memory are in `BENCHMARKS.md`.
+
+| Check | Result |
+| --- | --- |
+| `texture_cache` (new), `texture_stream`, `texture_mods`, `pcsx2_textures`, `host_menu_states`, `async_builds`, `vulkan_desktop_render_worker` | Passed |
+| `test_graphics.py` and `test_recomplauncher.py` on Windows | 48 tests. Six errors, in cases that need Linux, the same as before this change |
+| Each size from the original to the pack's own, cache empty and filled, OpenGL | 294 textures replaced in every run, none failed, clean exits |
+| Switching during play, OpenGL and Vulkan, keys sent to the game's window | 1K, 512, 4K, pack off, pack on, reload and clear cache. No failure. The textures came back each time |
+| Pictures of a scene with the pack on, off and on again, both renderers, by eye | The pack's textures, the originals, then the pack's again. Nothing missing |
+| Presets in F1, both renderers | Custom, High, Custom after a change of resolution, Original. The automatic texture size followed |
+| Launcher's Textures page, English and Portuguese | Opened and captured. It found the pack and wrote the list the game reads |
+
+With Vulkan the game's picture is not drawn behind the open F1 menu. That is how the port already worked.
+
+Codex wrote the first version and Claude reviewed it. Codex then reviewed the result twice. The defects it found are corrected,
+among them: the launcher removed the chosen texture size at every start, a changed pack folder could reuse another
+pack's cache, and a ZIP was extracted inside the packs folder. One is left: the F10 development panel does not
+show or reset the texture size with the presets.
+
+Not tested: PAL, Android, Linux and macOS builds, packs with `texture-map.json` in the game, preloading and the memory
+limits in the game, a gamepad in the new page, colossus fights and save states while switching.
