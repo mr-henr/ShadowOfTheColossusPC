@@ -109,5 +109,8 @@ among them: the launcher removed the chosen texture size at every start, a chang
 pack's cache, and a ZIP was extracted inside the packs folder. One is left: the F10 development panel does not
 show or reset the texture size with the presets.
 
+After that, `codex/texture-pack-coverage` was merged in and textures waiting for memory stopped counting as failures.
+Claude checked those two changes; Codex was not available, so they have no independent review yet.
+
 Not tested: PAL, Android, Linux and macOS builds, packs with `texture-map.json` in the game, the cost of
 preloading on a quiet PC, a gamepad in the new page, colossus fights and save states while switching.
