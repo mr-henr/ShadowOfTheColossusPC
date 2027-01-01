@@ -74,7 +74,12 @@ No PCSX2 or Awakening of Mono code is used.
 
 ## Rules
 
-- A match needs equal texel hash, palette hash, and PSM, TW and TH. Nothing approximate.
+- A match needs equal texel hash, palette hash, and PSM, TW and TH. Nothing approximate, except the next rule.
+- **Animated palettes** (`Cycles`): the game animates some textures by turning a range of palette entries, and the
+  pack can hold the same animation made over another range. When the exact name is missing, the pack has every rotation
+  of one such cycle, and the game's palette is a state of its own cycle, the pack image at the nearest phase is used.
+  Two cycles that fit equally well are ambiguous and keep the original. The log says `cycle`, never `replaced`, and the
+  report counts them apart. It covers 16-colour palettes that turn one entry at a time, and names no texture.
 - The key uses level 0 only: the reference pack was made with mipmapping off.
 - Files are indexed in sorted path order and the first file of a key wins, as in PCSX2
   on Windows (`Mods` sorts before `Texture Pack`). Duplicates are counted in the log.
@@ -111,4 +116,5 @@ a CSV with `file,verdict`), and what is proven, which needs both a replacement i
 were made; the port does not need it.
 
 `tools/qa/texture_tour.cpp` is linked into a private test build only. It takes Wander to any arena or area,
-because no scripted walk reaches them.
+because no scripted walk reaches them. It can also start a time attack (`fight`), mark a colossus dead and return to
+the shrine (`win`), give a reward (`item`) and ask for the game over screen or the ending (`event`).

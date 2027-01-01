@@ -1,6 +1,8 @@
 # Project status
 
-Updated: 2026-12-31. Phases 0 to 3 and 5 (loading and memory) done. Phase 4 (coverage of the pack) in progress. Menu, launcher and full validation not started.
+Updated: 2027-01-01. Phases 0 to 5 done: the pack loads by file name, in the background, with known coverage
+(`COMPATIBILITY_REPORT.md`). The menu and launcher (phase 6) are in review on `codex/texture-menu`. Full validation by a
+player and the PAL edition are not done.
 
 | Item | Value |
 | --- | --- |

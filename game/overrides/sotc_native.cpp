@@ -2842,7 +2842,7 @@ namespace sotc_native
         {0x010A24C0u, 0x010A5270u}, // spriteDrawSpriteTexNoSet .. spriteDrawSpriteST2 (menus, title, map)
         {0x0108A288u, 0x0108A758u}, // drawFrontFog, fadeScreen, drawDemoBar (cinema bars)
         {0x0134B490u, 0x0134B6F8u}, // subtitles (pre-rendered lines, a textured sprite)
-        {0x0135EFB8u, 0x0135F9D8u}, // staff roll of the ending (glyphs in the lower cinema bar)
+        {0x0135EFB8u, 0x0135F9D8u}, // staff roll of the ending (scrolling glyphs)
         {0x013F6B20u, 0x013F8AA0u}, // all HUD gauge helpers, including the attack-charge ring
         {0x014033F0u, 0x01403558u}, // title menu backdrop
         {0x001C2DD0u, 0x001C30D0u}, // loading indicator (lines)
