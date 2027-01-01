@@ -110,6 +110,23 @@ else()
     )
     FetchContent_MakeAvailable(raylib)
 
+    if(WIN32)
+        FetchContent_Declare(
+            miniaudio
+            GIT_REPOSITORY "https://github.com/mackron/miniaudio.git"
+            GIT_SUBMODULES ""
+            GIT_SHALLOW TRUE
+            GIT_TAG "0.11.26"
+            SOURCE_SUBDIR none # only the header is used
+        )
+        FetchContent_MakeAvailable(miniaudio)
+        set(RAYLIB_SOURCE_DIR "${raylib_SOURCE_DIR}")
+        set(MINIAUDIO_SOURCE_DIR "${miniaudio_SOURCE_DIR}")
+        include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RaylibWindowsAudio.cmake")
+        unset(MINIAUDIO_SOURCE_DIR)
+        unset(RAYLIB_SOURCE_DIR)
+    endif()
+
     if(PS2X_IS_ANDROID)
         set(RAYLIB_SOURCE_DIR "${raylib_SOURCE_DIR}")
         include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/RaylibAndroidLifecycle.cmake")
