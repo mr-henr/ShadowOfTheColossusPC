@@ -1,7 +1,8 @@
 # Known issues
 
 - **Source build in a folder with spaces:** `windres` cannot start its own GCC, and the build stops at `utf8.rc`.
-  Pass `-DCMAKE_RC_FLAGS="--preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc --preprocessor-arg=-DRC_INVOKED"`.
+  Pass `-DCMAKE_RC_FLAGS="--preprocessor=gcc --preprocessor-arg=-E --preprocessor-arg=-xc --preprocessor-arg=-DRC_INVOKED"`. `tools/windows/package.py` calls `windres` itself and stops the same way: its call needs the same
+  `--preprocessor` arguments.
 - **Shell scripts with CRLF:** clone with `core.autocrlf=input`.
 - **The original texture shows first:** a pack texture replaces it when its file is ready. On the test route the longest
   wait was 1.2 s at 4K, and 0.8 s with the disk cache filled, in a scene that asks for some 75 textures at once. An animated palette shows originals in its first cycle.

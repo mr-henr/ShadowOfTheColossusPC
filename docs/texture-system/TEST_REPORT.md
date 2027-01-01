@@ -237,3 +237,19 @@ again from the untouched 0.11.26 was byte for byte the one of the build, and dif
 
 Not checked: whether the sound is audible after a switch in the game (the tests run muted), a PC without any output
 left, a build from an empty directory, Linux, Android and macOS.
+
+## Development package, 2027-01-01
+
+Built from an empty directory at `67038f2` on Windows and packaged by `tools/windows/package.py`: 290 MB ZIP, new compiler
+kit `21f2b164dabf3973b67164c0` with the corrected `libraylib.a`, no disc image, game file or pack texture inside. Tested
+from a clean extraction by calling the launcher's own actions from the packaged Python, not by clicking its buttons.
+
+| Step | Result |
+| --- | --- |
+| Choose the USA ISO | Validated and compiled in 905 s |
+| Install the pack from its ZIP, no `texture-map.json` | 88 s, 1120 files, chosen by itself |
+| Play, OpenGL, default settings, shrine route, muted hidden window | Exit 0, 293 delivered, 0 failed, 0 dropped, peak working set 874 MB |
+| Frame rate | About 59 FPS; one drop with a 1.0 s stall at a real switch of the sound output |
+| Open the launcher again | Disc ready to play, pack kept |
+
+Not checked: mouse use of the file dialogs, a visible or full-screen game, sound, Vulkan with this package, another PC.
