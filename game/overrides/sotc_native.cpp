@@ -753,7 +753,7 @@ namespace sotc_native
         size_t at = 0, reach = 0;
         for (uint32_t level = 0, w = src.width, h = src.height; level < src.levels && w >= 1u && h >= 1u; ++level, w /= 2u, h /= 2u)
         {
-            const size_t bytes = src.psm == 0x00u ? static_cast<size_t>(w) * h * 4u : (src.psm == 0x13u ? static_cast<size_t>(w) * h : static_cast<size_t>(w) * h / 2u);
+            const size_t bytes = src.psm == 0x00u ? static_cast<size_t>(w) * h * 4u : (src.psm == 0x13u ? static_cast<size_t>(w) * h : (static_cast<size_t>(w) * h + 1u) / 2u);
             size_t read = bytes;
             if (src.psm != 0x00u && ((src.swizzleBits >> level) & 1u))
                 read = static_cast<size_t>(std::max(w / 2u, 1u)) * std::max(src.psm == 0x13u ? h / 2u : h / 4u, 1u) * 4u;
@@ -1014,6 +1014,7 @@ namespace sotc_native
     {
         // Keep the full texture's scale for replacements, which may be larger
         // than the guest atlas. The renderer can then repeat the cropped region.
+        width = std::min(width, texture.width);
         const uint32_t levels = std::bit_width(std::max(width, texture.height));
         texture.levels = std::min(texture.levels, levels);
         size_t src = 0, dst = 0;
