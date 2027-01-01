@@ -25,16 +25,14 @@ MAX_MAP_BYTES = 8 * 1024 * 1024
 GS_ALPHA = bytes(min(255, value * 2) for value in range(256))
 
 
-class MissingTextureDumps(ValueError):
-    pass
-
-
 def serial_id(name):
     match = SERIAL.fullmatch(name)
     return "".join(match.groups()).lower() if match else None
 
 
 def pcsx2_id(name):
+    # Some packs split the eight hex digits into two groups.
+    name = re.sub(r"-0000-([0-9a-fA-F]{4})(?=\.|-mip)", r"-0000\1", name)
     match = PCSX2_NAME.fullmatch(name)
     if not match:
         return None
@@ -50,10 +48,14 @@ def pcsx2_id(name):
     return int(bitmap, 16), int(palette, 16) if palette else None, region, int(bits, 16) & ~(1 << 14), int(mip or 0)
 
 
+def linked(path):
+    return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
+
+
 def image_paths(directory, *, skip_dumps=False):
     paths = []
     for parent, folders, filenames in os.walk(directory):
-        folders[:] = [name for name in folders if not Path(parent, name).is_symlink()
+        folders[:] = [name for name in folders if not linked(Path(parent, name))
                       and (not skip_dumps or name.casefold() != "dumps")]
         for name in filenames:
             path = Path(parent, name)
@@ -62,6 +64,11 @@ def image_paths(directory, *, skip_dumps=False):
                 if len(paths) > MAX_ENTRIES:
                     raise ValueError(tr("O pacote excede o limite de arquivos de textura."))
     return sorted(paths)
+
+
+def usa_folder(folder):
+    serial = next((serial for parent in (folder, *folder.parents) if (serial := serial_id(parent.name))), None)
+    return serial in (None, USA)
 
 
 def pcsx2_folders(folder):
@@ -76,8 +83,9 @@ def pcsx2_folders(folder):
             if directory.name.casefold() == "replacements":
                 candidates.append(directory)
                 continue
-            children = [path for path in directory.iterdir() if path.is_dir() and not path.is_symlink()
-                        and path.name.casefold() != "dumps"]
+            with os.scandir(directory) as entries:
+                children = [directory / entry.name for entry in entries if entry.is_dir(follow_symlinks=False)
+                            and entry.name.casefold() != "dumps" and not linked(directory / entry.name)]
             replacements = [path for path in children if path.name.casefold() == "replacements"]
             candidates.extend(replacements)
             if not replacements:
@@ -87,9 +95,7 @@ def pcsx2_folders(folder):
         levels = next_level
         if len(levels) > MAX_ENTRIES:
             raise ValueError(tr("O pacote excede o limite de arquivos de textura."))
-    identified = [(path, next((serial for parent in (path, *path.parents)
-                               if (serial := serial_id(parent.name))), None)) for path in (candidates or [folder])]
-    compatible = [path for path, serial in identified if serial in (None, USA)]
+    compatible = [path for path in (candidates or [folder]) if usa_folder(path)]
     if not compatible:
         raise ValueError(tr("Este pacote identifica outra edição do jogo. O importador aceita a edição USA (SCUS-97472)."))
     if len(compatible) != 1:
@@ -205,16 +211,15 @@ def match_replacements(replacements, originals, native, dimensions, relative_to)
     return matches, stats
 
 
-def prepare_pcsx2(folder, exports, supplied_dumps, dimensions, cached):
+def prepare_pcsx2(folder, exports, dumps, dimensions, cached):
     replacements = pcsx2_folders(folder)
     paths = image_paths(replacements, skip_dumps=True)
     if not any(pcsx2_id(path.name) is not None for path in paths):
         raise ValueError(tr("Nenhum PNG ou DDS com nome de textura do port ou do PCSX2 foi encontrado."))
-    dumps = supplied_dumps if supplied_dumps is not None else replacements.parent / "dumps"
     originals = image_paths(dumps) if dumps.is_dir() else []
     originals = [path for path in originals if path.suffix.lower() == ".png"]
     if not originals:
-        raise MissingTextureDumps(tr("Selecione a pasta dumps com os PNGs originais exportados pelo PCSX2 na edição USA."))
+        raise ValueError(tr("Selecione a pasta dumps com os PNGs originais exportados pelo PCSX2 na edição USA."))
     native = sorted(path for path in exports.glob("*.png") if NATIVE_ID.fullmatch(path.stem) and int(path.stem, 16) and path.is_file())
     if not native:
         raise ValueError(tr("Ative a exportação de texturas do port e visite as mesmas cenas antes de importar."))

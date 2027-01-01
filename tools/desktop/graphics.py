@@ -19,7 +19,7 @@ SCREEN_MODE_COUNT = 4  # matches hostmenu::ScreenMode
 
 # IDs are persisted by native_renderer::Tuning. Keep the older IDs readable.
 GRAPHICS_PROFILES = (
-    ("0", "Baixo"), ("1", "Original"), ("5", "Equilibrado"), ("6", "Aprimorado"), ("7", "Ultra"),
+    ("0", "Baixo"), ("1", "Original"), ("5", "Médio"), ("6", "Alto"), ("7", "Ultra"),
 )
 LEGACY_PROFILES = (("2", "Alto (legado)"), ("3", "Ultra (legado)"))
 QUALITY_KEYS = {
@@ -40,6 +40,8 @@ DESKTOP_PRESETS = {
 # Frames shown for each one the game draws. Up to v1.2.45, 1 meant 2x.
 FRAME_GENERATION = {0: "Desabilitado", 2: "2×", 3: "3×", 4: "4×"}
 GAME_SETTINGS = {
+    "texture_quality": (0, 0, 6), "texture_memory": (0, 0, 8192),
+    "texture_background": (1, 0, 1), "texture_preload": (0, 0, 1), "texture_cache": (2, 0, 16),
     "vsync": (1, 0, 1), "exact_alpha": (1, 0, 1),
     "frame_generation": (0, 0, 4), "cap30": (0, 0, 1), "volume": (10, 0, 10),
     "render_scale": (1, 0.5, 8), "msaa": (0, 0, 3), "texture_filter": (2, 0, 6),
@@ -156,10 +158,15 @@ class Graphics:
             return profile
         return "4" if QUALITY_KEYS.intersection(values) else "1"
 
+    def custom_texture_size(self):
+        # With a pack in use, any size but Automatic differs from every profile.
+        return self.settings().get("texture_quality", "0") != "0"
+
     def save_quality_profile(self, profile):
         if profile in dict(GRAPHICS_PROFILES + LEGACY_PROFILES):
             # The runtime applies the selected preset, then does individual overrides.
-            self._save_settings({"quality_preset": profile}, QUALITY_KEYS)
+            # Without a size, pack textures are Automatic and follow the render scale.
+            self._save_settings({"quality_preset": profile}, QUALITY_KEYS | {"texture_quality"})
 
     def game_settings(self):
         stored = self.settings()
@@ -192,6 +199,12 @@ class Graphics:
                                 ("quality_preset", *QUALITY_VALUES))
         else:
             self._save_settings({key: f"{value:g}"}, (key,))
+
+    def save_texture_pack(self, pack_id):
+        values = {"custom_textures": int(pack_id is not None)}
+        if pack_id is not None:
+            values["texture_pack"] = pack_id
+        self._save_settings(values, values)
 
     def save_display(self, fullscreen, mode, *, window=None, fsr=None):
         values = {"fullscreen": int(bool(fullscreen)), "screen": max(0, min(SCREEN_MODE_COUNT - 1, int(mode)))}

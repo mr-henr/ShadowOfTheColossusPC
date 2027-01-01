@@ -53,7 +53,12 @@ namespace
         mods::Options options;
         options.supports = [](TextureFormat f) { return f == TextureFormat::Bc3; };
         const auto load = [&] { return mods::loadImage(path, 2, 2, true, options, image); };
-        assert(load());
+        bool copied = false;
+        options.copied = &copied;
+        options.preload = true;
+        assert(!load());
+        options.preload = false;
+        assert(load() && copied);
         assert(image.format == TextureFormat::Bc3 && image.levels == 4);
         assert(std::equal(image.bytes.begin(), image.bytes.end(), full.begin() + 128, full.end()));
         assert(image.baseAlphaMin == 128 && image.baseAlphaMax == 128 && image.alphaMin == 64 && image.alphaMax == 128);
@@ -75,7 +80,7 @@ namespace
         options.crowded = nullptr;
         assert(mods::loadImage(path, 16, 16, true, options, image) && image.width == 8); // smaller than the original
         writeFile(path, bc3(1));
-        assert(load() && image.levels == 4 && image.bytes.size() == 112);
+        assert(load() && !copied && image.levels == 4 && image.bytes.size() == 112);
         mods::dds::Header header{1, 1, 1, mods::dds::Compression::BC3, false};
         const auto pixel = mods::dds::decodeBlock(image.bytes.data() + 96, header)[0];
         assert(pixel[0] >= 248 && pixel[1] < 8 && pixel[2] < 8 && pixel[3] == 128);
@@ -225,7 +230,7 @@ int main(int argc, char **argv)
     ++usage.sample;
     stream.deliver();
     barrier(22, sotc_texture_stream::MB);
-    assert(tries == 2);
+    assert(tries == 2 && stream.status().reduced == 2);
     usage = {0, 0, usage.sample + 1};
     stream.deliver();
     barrier(23, 64 * sotc_texture_stream::MB - 4);
@@ -236,6 +241,46 @@ int main(int argc, char **argv)
     barrier(24, 64 * sotc_texture_stream::MB);
     assert(tries == 3);
     assert(uploads.back() == 20);
+
+    // Refused for lack of room: kept for later, not a failure.
+    {
+        const auto before = stream.status();
+        stream.request(28, [&](uint64_t) -> std::optional<TextureImage> {
+            stream.recordResult(false, 0, true);
+            return std::nullopt;
+        });
+        stream.deliver(nullptr, false);
+        const auto after = stream.status();
+        assert(after.failed == before.failed && after.waiting == before.waiting + 1);
+    }
+
+    // Drop ready, running and queued jobs, even if the new pack uses the same ids.
+    std::promise<void> entered, resume;
+    auto gate = resume.get_future();
+    stream.request(29, job);
+    stream.request(30, [&](uint64_t room) {
+        entered.set_value();
+        gate.wait();
+        stream.recordResult(false, 2, true);
+        return job(room);
+    });
+    entered.get_future().wait();
+    stream.request(31, unexpected);
+    stream.reset();
+    uploads.clear();
+    stream.setLimits({0, 0, 1});
+    stream.request(30, job);
+    stream.request(31, [](uint64_t) {
+        TextureImage image;
+        image.bytes.resize(65 * sotc_texture_stream::MB);
+        return image;
+    });
+    stream.request(32, job);
+    resume.set_value();
+    stream.deliver(nullptr, false);
+    assert((uploads == std::vector<uint64_t>{30, 31, 32}));
+    const auto status = stream.status();
+    assert(status.seen == 3 && status.replaced == 3 && !status.waiting && !status.reduced);
 
     // Dropping the queued job releases the running one.
     auto queued = std::make_shared<std::promise<void>>();

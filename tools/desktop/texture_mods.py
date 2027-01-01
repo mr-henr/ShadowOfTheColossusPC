@@ -3,17 +3,58 @@ from os import linesep
 from pathlib import Path
 import hashlib
 import json
+import os
 import re
+import shutil
+import stat
 import struct
 import tempfile
+import zipfile
+import zlib
 
+from graphics import Graphics
 from language import translate as tr
-from texture_pack_import import MAP_HEADER, MAX_MAP_BYTES, encode_map, prepare_manifest, prepare_pcsx2, report_text
+from texture_pack_import import (MAP_HEADER, MAX_MAP_BYTES, encode_map, linked, pcsx2_folders, pcsx2_id,
+                                 prepare_manifest, prepare_pcsx2, report_text, safe_relative, usa_folder)
 
 TEXTURE_NAME = re.compile(r"[0-9a-f]{16}\.(?:png|dds)")
+CACHE_NAME = re.compile(r"[0-9a-f]{32}\.sotctex(?:\.tmp)?")
 PNG_HEADER = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR"
-MAX_DIMENSION = 4096
-MAX_IMAGE_BYTES = 64 * 1024 * 1024
+MAX_DIMENSION = 8192
+MAX_IMAGE_BYTES = 128 * 1024 * 1024
+
+
+def pack_content(folder):
+    """Find the first usable name without opening images or walking into dumps."""
+    pending = [folder]
+    replacements = None
+    while pending:
+        root = pending.pop()
+        if linked(root) or root.name.casefold() == "dumps":
+            continue
+        manifest = root / "texture-map.json"
+        if not linked(manifest) and manifest.is_file():
+            return root, "manifest"
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(root / entry.name)
+                elif entry.is_file(follow_symlinks=False):
+                    if TEXTURE_NAME.fullmatch(entry.name):
+                        return root, "native"
+                    identity = pcsx2_id(entry.name)
+                    if identity and not identity[4]:  # a separate mip needs its base image
+                        if root == folder and usa_folder(root):
+                            return folder, "pcsx2"
+                        if replacements is None:
+                            replacements = pcsx2_folders(folder)
+                        if not root.is_relative_to(replacements):
+                            pending = [replacements]
+                            break
+                        if not usa_folder(root):
+                            raise ValueError(tr("Este pacote identifica outra edição do jogo. O importador aceita a edição USA (SCUS-97472)."))
+                        return replacements, "pcsx2"
+    return None
 
 
 def dds_dimensions(header, size):
@@ -51,6 +92,9 @@ class TextureMods:
         self.config = library.directory / "texture-mods.json"
         self.exports = library.directory / "textures" / "exported"
         self.maps = self.exports.parent / "maps"
+        self.packs = self.exports.parent / "packs"
+        self.cache = self.exports.parent / "cache"
+        self.graphics = Graphics(library)
 
     def state(self):
         try:
@@ -63,9 +107,58 @@ class TextureMods:
     def absolute_path(value):
         return Path(value) if isinstance(value, str) and value and "\0" not in value and Path(value).is_absolute() else None
 
-    def preferences(self):
+    def pack_key(self, folder):
+        """An installed pack keeps its choice and map when the data directory moves."""
+        return folder.name if folder.parent in (self.packs, self.packs.resolve()) else str(folder.resolve())
+
+    def pack_id(self, folder):
+        key = self.pack_key(folder)
+        if os.name == "nt":
+            key = key.casefold()
+        return int(hashlib.sha256(key.encode("utf-8")).hexdigest()[:6], 16) or 1
+
+    def available_packs(self):
+        try:
+            names = [] if linked(self.packs) else os.listdir(self.packs)
+            folders = [self.packs / name for name in sorted(names, key=str.casefold)]
+        except OSError:
+            folders = []
+        manual = self.absolute_path(self.state().get("pack"))
+        if manual and manual not in folders:
+            folders.append(manual)
+        result = {}
+        for folder in folders:
+            try:
+                if re.search(r"[\t\r\n]", str(folder)) or linked(folder) or not folder.is_dir():
+                    continue
+                content = pack_content(folder)
+                if content:
+                    str(content[0]).encode("utf-8")
+                    result[folder] = content
+            except (OSError, ValueError, RuntimeError):
+                continue
+        return result
+
+    def preferences(self, packs=None):
         state = self.state()
-        return self.absolute_path(state.get("pack")), state.get("export") is True
+        export = state.get("export") is True
+        settings = self.graphics.settings()
+        try:
+            if not int(float(settings.get("custom_textures", 1))):
+                return None, export
+            if "texture_pack" not in settings:
+                folder = self.absolute_path(state.get("pack"))
+                if folder:
+                    self.graphics.save_texture_pack(self.pack_id(folder))
+                return folder, export
+            selected = int(float(settings["texture_pack"]))
+        except (ValueError, OverflowError):
+            return None, export
+        if not selected:
+            return None, export
+        if packs is None:
+            packs = self.available_packs()
+        return next((folder for folder in packs if self.pack_id(folder) == selected), None), export
 
     @staticmethod
     def dimensions(path):
@@ -89,46 +182,51 @@ class TextureMods:
         digest = cache.get("map") if isinstance(cache, dict) else None
         return self.maps / f"{digest}.tsv" if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest) else None
 
-    def set_pack(self, folder, *, pcsx2_dumps=None):
-        state = self.state()
-        if folder is None:
-            state.update(pack=None, mapped=False)
-            return self.save(state)
-
-        folder = Path(folder).resolve(strict=True)
-        if not folder.is_dir():
-            raise ValueError(tr("Selecione a pasta que contém os arquivos de textura."))
-        mapped = False
-        if (folder / "texture-map.json").is_file():
-            matches, report, alpha = prepare_manifest(folder, self.dimensions)
-            cache = self.write_map(folder, matches, report, "manifest", alpha=alpha)
-            mapped = True
-        else:
-            named = False
-            for path in folder.iterdir():
-                if TEXTURE_NAME.fullmatch(path.name) and path.is_file():
-                    named = True
-                    if self.dimensions(path):
-                        break
+    def prepare_pack(self, folder, pcsx2_dumps=None):
+        content = pack_content(folder)
+        # Manual native packs still require the folder that holds the images.
+        if not content or (content[1] == "native" and content[0] != folder and folder.parent != self.packs):
+            raise ValueError(tr("Nenhum PNG ou DDS com nome de textura do port ou do PCSX2 foi encontrado."))
+        root, kind = content
+        if kind == "manifest":
+            matches, report, alpha = prepare_manifest(root, self.dimensions)
+            return self.write_map(folder, matches, report, "manifest", alpha=alpha)
+        if pcsx2_dumps is not None:
+            cached = self.active_cache(self.state(), folder)
+            path = self.map_path(cached)
+            if not path or not path.is_file():
+                cached = None
+            matches, report, key, dumps = prepare_pcsx2(folder, self.exports, Path(pcsx2_dumps).resolve(),
+                                                       self.dimensions, cached)
+            if matches is None:
+                return cached
+            return self.write_map(folder, matches, report, "pcsx2", key=key, dumps=str(dumps))
+        if kind == "native":
+            for path in root.iterdir():
+                if TEXTURE_NAME.fullmatch(path.name) and not linked(path) and self.dimensions(path):
+                    break
             else:
-                if named:
-                    raise ValueError(tr("A pasta contém nomes de textura no formato esperado, mas nenhum PNG ou DDS válido nos formatos BC1, BC2, BC3 ou BC7."))
-                cached = state.get("cache")
-                cache_file = self.map_path(cached)
-                if cache_file is None or not cache_file.is_file():
-                    cached = None
-                if pcsx2_dumps is None and cached and cached.get("folder") == str(folder):
-                    pcsx2_dumps = self.absolute_path(cached.get("dumps"))
-                dumps = Path(pcsx2_dumps).resolve() if pcsx2_dumps else None
-                matches, report, key, dumps = prepare_pcsx2(folder, self.exports, dumps, self.dimensions, cached)
-                cache = (self.write_map(folder, matches, report, "pcsx2", key=key, dumps=str(dumps))
-                         if matches is not None else cached)
-                mapped = True
+                raise ValueError(tr("A pasta contém nomes de textura no formato esperado, mas nenhum PNG ou DDS válido nos formatos BC1, BC2, BC3 ou BC7."))
 
-        state.update(pack=str(folder), mapped=mapped)
-        if mapped:
-            state["cache"] = cache
+    def set_pack(self, folder, *, pcsx2_dumps=None):
+        if folder is None:
+            return self.graphics.save_texture_pack(None)
+        folder = Path(folder).resolve(strict=True)
+        if not folder.is_dir() or re.search(r"[\t\r\n]", str(folder)):
+            raise ValueError(tr("Selecione a pasta que contém os arquivos de textura."))
+        self.select_pack(folder, self.prepare_pack(folder, pcsx2_dumps))
+
+    def select_pack(self, folder, cache):
+        state = self.state()
+        if folder.parent != self.packs.resolve():
+            state["pack"] = str(folder)
+        if cache:
+            cache["folder"] = str(folder)
+            if not isinstance(state.get("prepared"), dict):
+                state["prepared"] = {}
+            state["prepared"][self.pack_key(folder)] = cache
         self.save(state)
+        self.graphics.save_texture_pack(self.pack_id(folder))
 
     def write_map(self, folder, matches, report, kind, **metadata):
         if not report["matched"]:
@@ -147,12 +245,21 @@ class TextureMods:
                 pending.unlink(missing_ok=True)
         return {"folder": str(folder), "map": digest, "format": kind, "report": report, **metadata}
 
-    def active_cache(self, state):
-        cache = state.get("cache") if state.get("mapped") is True else None
-        return cache if isinstance(cache, dict) and cache.get("folder") == state.get("pack") else None
+    def active_cache(self, state, folder):
+        if folder is None:
+            return None
+        prepared = state.get("prepared")
+        cache = prepared.get(self.pack_key(folder)) if isinstance(prepared, dict) else None
+        if isinstance(cache, dict):
+            return cache
+        # Older launchers kept only the last imported map.
+        cache = state.get("cache")
+        if state.get("mapped") and isinstance(cache, dict) and cache.get("folder") == str(folder):
+            return cache
+        return None
 
-    def exportable_map(self, state):
-        cache = self.active_cache(state)
+    def exportable_map(self, state, folder):
+        cache = self.active_cache(state, folder)
         if cache and cache.get("format") == "pcsx2":
             path = self.map_path(cache)
             if path is not None and path.is_file():
@@ -161,7 +268,7 @@ class TextureMods:
 
     def export_map(self, destination):
         state = self.state()
-        path = self.exportable_map(state)
+        path = self.exportable_map(state, self.preferences()[0])
         invalid = tr("O mapa do PCSX2 está indisponível. Importe o pacote novamente.")
         if path is None:
             raise ValueError(invalid)
@@ -193,20 +300,83 @@ class TextureMods:
         from model import atomic_json
         atomic_json(self.config, state)
 
-    def environment(self, selection=None, *, supported=True):
-        pack, export = self.preferences() if selection is None else selection
-        export = supported and export
+    def environment(self, selection=None, *, supported=True, packs=None):
+        from model import atomic_text
+        environment = dict(SOTC_TEXTURE_MOD_DIR="", SOTC_TEXTURE_MOD_MAP="", SOTC_TEXTURE_MOD_ALPHA="",
+                           SOTC_TEXTURE_EXPORT_DIR="", SOTC_TEXTURE_PACKS="", SOTC_TEXTURE_CACHE_DIR="")
+        if not supported:
+            return environment
+        if packs is None:
+            packs = self.available_packs()
+        _, export = self.preferences(packs) if selection is None else selection
         if export:
             self.exports.mkdir(parents=True, exist_ok=True)
+            environment["SOTC_TEXTURE_EXPORT_DIR"] = str(self.exports)
         state = self.state()
-        cache = self.active_cache(state) if supported and str(pack) == state.get("pack") else None
-        map_path = self.map_path(cache)
-        # A missing adapter must fall back to disc textures, even with a valid pack directory.
-        needs_map = state.get("mapped") is True and str(pack) == state.get("pack")
-        active = supported and pack and pack.is_dir() and (not needs_map or map_path and map_path.is_file())
-        return {
-            "SOTC_TEXTURE_MOD_DIR": str(pack) if active else "",
-            "SOTC_TEXTURE_MOD_MAP": str(map_path) if active and map_path else "",
-            "SOTC_TEXTURE_MOD_ALPHA": "gs" if active and cache and (cache.get("format") == "pcsx2" or cache.get("alpha") == "gs") else "",
-            "SOTC_TEXTURE_EXPORT_DIR": str(self.exports) if export else "",
-        }
+        rows = ["id\tname\tfolder\tmap\talpha\n"]
+        for folder, (root, kind) in packs.items():
+            # A map paired with PCSX2 dumps is only for export: the game finds more textures by their names.
+            cache = self.active_cache(state, folder) if kind == "manifest" else None
+            path = self.map_path(cache)
+            if kind == "manifest" and (not path or cache.get("format") != "manifest" or not path.is_file()):
+                continue
+            if re.search(r"[\t\r\n]", str(root)) or (path and re.search(r"[\t\r\n]", str(path))):
+                continue
+            alpha = "gs" if cache and cache.get("alpha") == "gs" else ""
+            name = re.sub(r"[\t\r\n]", " ", folder.name)
+            rows.append(f"{self.pack_id(folder)}\t{name}\t{root}\t{path or ''}\t{alpha}\n")
+        listing = self.packs.parent / "packs.tsv"
+        atomic_text(listing, "".join(rows))
+        environment.update(SOTC_TEXTURE_PACKS=str(listing), SOTC_TEXTURE_CACHE_DIR=str(self.cache))
+        return environment
+
+    def cache_files(self):
+        if not linked(self.cache) and self.cache.is_dir():
+            with os.scandir(self.cache) as entries:
+                for entry in entries:
+                    if CACHE_NAME.fullmatch(entry.name) and entry.is_file(follow_symlinks=False):
+                        yield entry
+
+    def clear_cache(self):
+        for entry in self.cache_files():
+            Path(entry.path).unlink(missing_ok=True)
+
+    def install_zip(self, source):
+        from model import publish_profile
+        name = Path(source).stem
+        invalid = tr("O ZIP contém uma entrada inválida, criptografada ou um link.")
+        if not safe_relative(name) or linked(self.packs) or name.casefold() == "dumps":
+            raise ValueError(invalid)
+        self.packs.mkdir(parents=True, exist_ok=True)
+        target = self.packs / name
+        if not usa_folder(target):
+            raise ValueError(tr("Este pacote identifica outra edição do jogo. O importador aceita a edição USA (SCUS-97472)."))
+        if target.exists():
+            raise ValueError(tr("Já existe uma pasta com o nome deste pacote."))
+        try:
+            with zipfile.ZipFile(source) as archive:
+                entries = []
+                for entry in archive.infolist():
+                    relative = entry.orig_filename.replace("\\", "/").removesuffix("/")
+                    mode = stat.S_IFMT(entry.external_attr >> 16)
+                    if (not safe_relative(relative) or entry.flag_bits & 1 or entry.external_attr & 0x400
+                            or mode not in (0, stat.S_IFREG, stat.S_IFDIR)
+                            or (os.name == "nt" and any(os.path.isreserved(part) for part in Path(relative).parts))):
+                        raise ValueError(invalid)
+                    path = Path(relative)
+                    if not entry.is_dir() and (path.suffix.lower() in (".png", ".dds", ".txt") or path.name == "texture-map.json"):
+                        entries.append((entry, path))
+                if sum(entry.file_size for entry, _ in entries) > shutil.disk_usage(self.packs).free:
+                    raise ValueError(tr("Espaço insuficiente para instalar o pacote."))
+                with tempfile.TemporaryDirectory(dir=self.packs.parent) as temporary:
+                    folder = Path(temporary)
+                    for entry, relative in entries:
+                        path = folder / relative
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        with archive.open(entry) as stream, path.open("xb") as output:
+                            shutil.copyfileobj(stream, output)
+                    cache = self.prepare_pack(folder)
+                    publish_profile(folder, target)
+        except (zipfile.BadZipFile, EOFError, zlib.error) as error:
+            raise ValueError(tr("O arquivo ZIP é inválido.")) from error
+        self.select_pack(target.resolve(), cache)

@@ -472,6 +472,7 @@ add_library(ps2_runtime STATIC
     src/lib/ps2_memory.cpp
     src/lib/ps2_pad.cpp
     src/lib/desktop_input.cpp
+    src/lib/texture_packs.cpp
     src/lib/host_menu.cpp
     src/lib/host_ui.cpp
     src/lib/state_manager.cpp

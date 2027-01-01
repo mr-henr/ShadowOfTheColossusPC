@@ -567,10 +567,12 @@ class Library:
                 environment["PS2X_STATE_DIR"] = str(Path(environment["PS2X_STATE_DIR"]) / campaign_language)
         from texture_mods import TextureMods
         texture_mods = TextureMods(self)
-        texture_selection = texture_mods.preferences()
+        packs = texture_mods.available_packs()
+        texture_selection = texture_mods.preferences(packs)
         texture_supported = boot.name != PAL_BOOT
-        texture_environment = texture_mods.environment(texture_selection, supported=texture_supported)
+        texture_environment = texture_mods.environment(texture_selection, supported=texture_supported, packs=packs)
         environment.update(texture_environment)
+        texture_map = texture_supported and texture_mods.active_cache(texture_mods.state(), texture_selection[0])
         gpu_status = None
         if WINDOWS:
             from gpu import prefer_windows_gpu
@@ -595,9 +597,9 @@ class Library:
                 print(f"[launcher] pal_renderer={pal_renderer}", file=output, flush=True)
             print(f"[launcher] textureModsEligible={int(texture_supported)} "
                   f"texturePackConfigured={int(texture_selection[0] is not None)} "
-                  f"texturePackSearchEnabled={int(bool(texture_environment['SOTC_TEXTURE_MOD_DIR']))} "
+                  f"texturePackSearchEnabled={int(texture_supported and texture_selection[0] in packs)} "
                   f"textureExportEnabled={int(bool(texture_environment['SOTC_TEXTURE_EXPORT_DIR']))} "
-                  f"textureMapEnabled={int(bool(texture_environment['SOTC_TEXTURE_MOD_MAP']))}",
+                  f"textureMapEnabled={int(bool(texture_map))}",
                   file=output, flush=True)
             if gpu_status:
                 print(f"[gpu] {gpu_status}", file=output, flush=True)

@@ -1,8 +1,8 @@
 # Project status
 
-Updated: 2027-01-01. Phases 0 to 5 done: the pack loads by file name, in the background, with known coverage
-(`COMPATIBILITY_REPORT.md`). The menu and launcher (phase 6) are in review on `codex/texture-menu`. Full validation by a
-player and the PAL edition are not done.
+Updated: 2027-01-01. Phases 0 to 6 done: the pack loads by file name, in the background, with known coverage
+(`COMPATIBILITY_REPORT.md`), and is chosen in the menu and the launcher, with sizes, presets and a disk cache. Full validation
+by a player and the PAL edition are not done.
 
 | Item | Value |
 | --- | --- |

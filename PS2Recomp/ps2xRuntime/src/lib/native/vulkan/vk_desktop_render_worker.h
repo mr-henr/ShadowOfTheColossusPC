@@ -199,6 +199,16 @@ namespace native_renderer::detail
             return m_textureUse;
         }
 
+        void discardTextures() override
+        {
+            std::unique_lock lock(m_mutex);
+            waitIdle(lock);
+            std::erase_if(m_recording.uploads, [](const Upload &upload) { return std::holds_alternative<Texture>(upload); });
+            m_backend->discardTextures();
+            m_knownTextures.clear();
+            m_textureUse = m_backend->textureUse();
+        }
+
         void setTextureBudget(uint64_t bytes) override
         {
             std::unique_lock lock(m_mutex);

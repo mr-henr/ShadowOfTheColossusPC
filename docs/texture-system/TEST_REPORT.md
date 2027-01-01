@@ -129,3 +129,32 @@ author read those three.
 - Normal play from start to end, real fights and deaths. Nobody played: the test tool and scripted buttons did everything.
 - The PAL edition, Linux, Android and macOS.
 - Save states with a pack, and packs other than this one.
+
+## Menu, sizes, disk cache and presets, 2026-12-31 and 2027-01-01
+
+USA disc, Windows, Iris Xe, complete Sad Origami pack. Times and memory are in `BENCHMARKS.md`.
+
+| Check | Result |
+| --- | --- |
+| `texture_cache` (new), `texture_stream`, `texture_mods`, `pcsx2_textures`, `host_menu_states`, `async_builds`, `vulkan_desktop_render_worker` | Passed |
+| `test_graphics.py` and `test_recomplauncher.py` on Windows | 48 tests. Six errors, in cases that need Linux, the same as before this change |
+| Each size from the original to the pack's own, cache empty and filled, OpenGL | 294 textures replaced in every run, none failed, clean exits |
+| Switching during play, OpenGL and Vulkan, keys sent to the game's window | 1K, 512, 4K, pack off, pack on, reload and clear cache. No failure. The textures came back each time |
+| Pictures of a scene with the pack on, off and on again, both renderers, by eye | The pack's textures, the originals, then the pack's again. Nothing missing |
+| Presets in F1, both renderers | Custom, High, Custom after a change of resolution, Original. The automatic texture size followed |
+| The complete pack installed from a ZIP of 3.8 GB, by the function behind the launcher's button | 1,203 of 1,203 files, same total size, chosen afterwards, nothing left behind. 155 s on a hard disk. A second install was refused |
+| 256 MB limit, 4K, no background loading and preloading, changed together in F1, OpenGL | No crash. Textures went down to the limit and up to 182 kept the original for lack of room. Scenes stopped for up to 4 s, with an empty cache and other work on the PC. Preloading wrote 1.3 GB. Repeated after the merge with the cache filled: 0.5 s at worst, 58 to 60 FPS in most scenes, no failures counted. Textures already on screen stay, so memory reached 371 MB until the scene changed |
+| Launcher's Textures page, English and Portuguese | Opened and captured. It found the pack and wrote the list the game reads |
+
+With Vulkan the game's picture is not drawn behind the open F1 menu. That is how the port already worked.
+
+Codex wrote the first version and Claude reviewed it. Codex then reviewed the result twice. The defects it found are corrected,
+among them: the launcher removed the chosen texture size at every start, a changed pack folder could reuse another
+pack's cache, and a ZIP was extracted inside the packs folder. One is left: the F10 development panel does not
+show or reset the texture size with the presets.
+
+After that, `codex/texture-pack-coverage` was merged in and textures waiting for memory stopped counting as failures.
+Claude checked those two changes; Codex was not available, so they have no independent review yet.
+
+Not tested: PAL, Android, Linux and macOS builds, packs with `texture-map.json` in the game, the cost of
+preloading on a quiet PC, a gamepad in the new page, colossus fights and save states while switching.

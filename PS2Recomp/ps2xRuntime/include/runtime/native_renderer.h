@@ -235,6 +235,7 @@ namespace native_renderer
     // Bytes held, bytes drawn lately, and the number of the reading: 0 when the renderer keeps no count.
     struct TextureUse { uint64_t resident = 0, recent = 0, sample = 0; };
     TextureUse textureUse();
+    void discardTextures(); // game thread, before beginFrame
     void setTextureBudget(uint64_t bytes); // zero stops the count and the budget
 
     // Work off the game thread (tuning().asyncBuilds, Debug "Builds on a

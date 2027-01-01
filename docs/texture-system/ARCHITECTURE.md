@@ -48,12 +48,37 @@ The native key stays the GPU cache key. The PCSX2 key only selects a file.
   - the worker leaves out the largest levels of a file that does not fit beside the textures in use;
   - the renderer evicts the least recently used textures, never one drawn in the last 120 frames. The game
     asks again for an evicted texture as it does for a new one.
-- **Quality limit:** `SOTC_TEXTURE_MAX_SIZE` leaves out the levels above that size.
+- **Quality limit:** the menu's maximum texture size, or `SOTC_TEXTURE_MAX_SIZE`, leaves out the levels above that size
+  and never enlarges. Automatic is the smallest power of two that covers 1.5 times the height drawn: 512 at 0.5x,
+  1K up to 1.5x, 2K at 2.5x and 4K at 4x.
 - **Retry:** a texture that was reduced or refused for lack of room is loaded again when there is twice as much.
 - **Renderers:** OpenGL and Vulkan have compressed formats and the budget. Metal receives RGBA8 and has no budget.
-- `Stream::setLimits()` changes the three limits while the game runs, for the future menu. Textures that are
-  already loaded keep their size until they are evicted.
+- **Changes during play:** `applyTextures()` compares the choices of the menu with the pack in use. Another pack, size or a
+  reload starts a new generation: jobs of the old one are dropped, the renderer discards its textures, and each is asked
+  for again. The originals show meanwhile. Steps through a list are joined, so passing over a size does not load it.
 - `SOTC_TEXTURE_STREAM_LOG=1` prints the counters every 300 frames.
+
+## Disk cache
+
+`game/overrides/sotc_texture_cache.h`. It keeps results that cost work, not copies of the pack: reduced images, missing
+mipmaps, and PNG files after compression. A DDS with all its mipmaps is read from the pack at any size.
+
+- **Place:** `<data>/textures/cache`, given by the launcher in `SOTC_TEXTURE_CACHE_DIR`. Without it there is no disk cache.
+- **Limit:** 2 GB by default, from 1 to 16 GB or off. The oldest files go first.
+- **Key:** XXH3-128 of the pack's folder, each file's path, size and time, the region, the size limit and the formats of the
+  GPU. A changed file gives another key, so its old entry is never read again and leaves by age.
+- **Safety:** only files with its own names (32 hexadecimal digits and `.sotctex`) are read, counted or deleted. An entry is
+  written to a temporary name first. A damaged one is a miss.
+- **Preloading** fills it with the whole pack while nothing else is waiting.
+
+## Choices of the player
+
+`texture_packs.{h,cpp}` in the runtime library stands between the F1 menu, the settings file and the game. The launcher
+finds the packs in `<data>/textures/packs`, writes their list and gives its path in `SOTC_TEXTURE_PACKS`. The
+launcher shares no code with the port (it is MIT).
+
+The graphics presets (Low, Original, Medium, High, Ultra) leave the texture size on Automatic. Another size, like any other
+change on the Graphics quality page, makes the preset Custom. Without a pack the size does not count.
 
 ## Module
 
@@ -98,10 +123,11 @@ No PCSX2 or Awakening of Mono code is used.
 
 | Item | Why |
 | --- | --- |
-| Launcher and menu | Phase 6. The pack is selected with `SOTC_TEXTURE_MOD_DIR` |
 | Reading the pack from its ZIP | Later |
 
 ## Diagnostics
+
+**F1 > Textures > Diagnostics** shows the pack, replacements, failures, memory, cache and longest wait of the running game.
 
 `SOTC_TEXTURE_KEY_LOG=<file>` writes one CSV row for each distinct key seen while the
 game runs, with the effective palette. It works without a pack. It answers which

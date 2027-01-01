@@ -102,8 +102,8 @@
     <string-array name="game_profiles">
         <item>Low</item>
         <item>Original</item>
-        <item>Balanced</item>
-        <item>Enhanced</item>
+        <item>Medium</item>
+        <item>High</item>
         <item>Ultra</item>
         <item>Custom</item>
     </string-array>
