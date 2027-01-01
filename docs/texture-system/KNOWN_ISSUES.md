@@ -19,6 +19,10 @@
   and macOS keep the miniaudio 0.11.21 that raylib bundles; the crash was a WASAPI one, and they were not tested.
 - **Two sound notifications at once (Windows):** miniaudio does not protect all of its rerouting against that, also in
   0.11.26. It assumes Windows delivers one at a time. Only the test tool has produced the overlap.
+- **Compiler kit older than the sound crash fix:** a published kit still holds the `libraylib.a` that can crash. The
+  release that carries the fix must build a fresh kit.
+- **The pause on a sound switch is still there:** the fix stops the crash, not the pause. With the reference pack, each
+  real switch of the test PC cost up to 1.0 to 1.5 s, not split between the sound library and Windows.
 - **Endless loading in the test tool:** the game can stay on the loading screen after a game over forced outside a fight, and
   when the tool jumps from area 12 to area 18. Both happen with and without a pack. Not seen outside the tool.
 - **Some hints say something else with the reference pack:** its author rewrote the sheets with the tutorial hints

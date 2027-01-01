@@ -222,5 +222,18 @@ seconds either way, but the fixed header then hung a few times, and once crashed
 hang show the replay and a real notification in miniaudio at once; two hangs checked fell on a real switch. The tool now
 mutes the real ones. That Windows never delivers two at once is an assumption.
 
-Not checked: whether the sound is audible after a switch in the game (the tests run muted), a pack in the fixed build,
-a PC without any output left, Vulkan, Linux, Android and macOS.
+### Independent review and integrated tree
+
+The loading thread (Claude, did not write the fix) reviewed the whole change and found no defect. The header it generated
+again from the untouched 0.11.26 was byte for byte the one of the build, and differs from upstream only by the guard.
+
+| Check | Result |
+| --- | --- |
+| Review: `storm` 20 s, bundled 0.11.21 | Segmentation fault in 2 of 2 runs |
+| Review: `storm` 20 s, fixed header | Clean exit in 6 of 6; `lost` refused as expected |
+| Review: reference pack, fixed `libraylib.a`, OpenGL and Vulkan, one run each, two real switches in each | No crash, 277 replaced, no load failure; peak working set 863 and 757 MB |
+| Merged tree: incremental build, seven native texture and menu tests, seven runtime tests of `windows.yml` | All pass |
+| Merged tree: reference pack, shrine route, OpenGL, 154 s, real switches of the output during the run | Exit 0, 294 delivered, 0 failed, 0 dropped, peak working set 864 MB |
+
+Not checked: whether the sound is audible after a switch in the game (the tests run muted), a PC without any output
+left, a build from an empty directory, Linux, Android and macOS.

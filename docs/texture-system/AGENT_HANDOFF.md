@@ -16,7 +16,8 @@ Branch `claude/audio-device-crash`, from the integration branch with phases 4 an
 - **Local tools:** `research/audio-crash` in the workspace: library variants, logs and thread stacks.
 - **Problems:** `KNOWN_ISSUES.md`. A published compiler kit still holds the old `libraylib.a`: the release that carries
   this fix must build a fresh kit.
-- **Next steps:** merge the pull request. Check the sound by ear after a switch.
+- **Integration:** merged into `integration/native-texture-support` after an independent review; results in `TEST_REPORT.md`.
+- **Next steps:** check the sound by ear after a switch. Build a fresh compiler kit for the next release.
 
 ## 2027-01-01: phase 6, menu, sizes, disk cache and presets
 
