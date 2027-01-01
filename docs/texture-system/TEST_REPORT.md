@@ -86,6 +86,50 @@ corrected; the Metal correction is only read, not compiled.
 Not tested: Linux, Android and Metal builds, the PAL edition, native packs and `texture-map.json` in the game (only
 `texture_mods` covers their loading), save states with a pack, and everything outside the scripted route.
 
+## Coverage of the pack, 2027-01-01
+
+USA disc, Windows, branch `codex/texture-pack-coverage` up to `e2aba9c`, complete pack. The counts are in
+`COMPATIBILITY_REPORT.md`. Wander was taken to each place by `tools/qa/texture_tour.cpp`, linked into private builds only.
+Other programs used the PC during most runs, so no speed is reported.
+
+| Check | Result |
+| --- | --- |
+| 79 runs, some ten hours of play, 49 of them with the pack | No load failure. Three crashes, one of them without a pack, each when a sound device changed state (`KNOWN_ISSUES.md`) |
+| The 16 colossi | Each arena visited with the pack. Time attacks were started against all 16, on OpenGL or Vulkan |
+| 54 areas of the map, OpenGL with the pack | Visited from the ground or the air, pictures looked at |
+| Map, pause menu, HUD, rewards, game over, ending | Seen with the pack. Four of the 16 game over faces |
+| The ending with the pack, ten more times after the crash | No crash |
+| Vulkan with the pack: twelve time attacks and three areas | 735 pack files used, no load failure, clean exits |
+| Vulkan, pictures of the window in four scenes | Same textures as on OpenGL, among them the waterfall and the light beams |
+| Animated palettes at the waterfall (area 46), same view, every third or fourth frame | See below |
+| Staff names of the ending, with and without the pack | Missing before `e2aba9c`, in both cases. Now drawn, with the 62 glyph regions of the pack |
+| `async_builds`, `pcsx2_textures` with the disc vectors, `texture_mods`, `texture_stream`, `vulkan_desktop_render_worker` | Passed |
+| `test_texture_coverage.py`, `test_desktop_render_benchmark.py` | Passed |
+
+### The waterfall
+
+The spike is how much one picture differs, in the same direction, from the pictures before and after it, from 0 to 255.
+
+| Version | Images replaced | Worst spike | Seen |
+| --- | --- | --- | --- |
+| No pack | 0 of 50 | 2.7 | Steady |
+| Exact names only | 1 of 50 | 13.0 | The whole waterfall flashes once in each cycle |
+| Phase rule | 50 of 50 | 3.0 | Steady, same grey, brighter than the original |
+
+The same rule also serves one phase of the particle `e2e61433d29160dd`, next to 60 that match by name.
+
+### Review
+
+Codex reviewed `2c454c5`: six findings. Two reads past the end of very small textures were corrected in `f191b20` and the
+others were accepted or documented. It had no credits left to review `f191b20`, `139b1a4` and `e2aba9c`, so nobody but their
+author read those three.
+
+### Not tested
+
+- Normal play from start to end, real fights and deaths. Nobody played: the test tool and scripted buttons did everything.
+- The PAL edition, Linux, Android and macOS.
+- Save states with a pack, and packs other than this one.
+
 ## Menu, sizes, disk cache and presets, 2026-12-31 and 2027-01-01
 
 USA disc, Windows, Iris Xe, complete Sad Origami pack. Times and memory are in `BENCHMARKS.md`.

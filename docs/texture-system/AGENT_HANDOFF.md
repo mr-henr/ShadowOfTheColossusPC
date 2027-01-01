@@ -19,20 +19,19 @@ reviewed, corrected and tested.
 - **Local tools** in `bench/menu` of the workspace: `runs.sh` (sizes and cache), `presets.sh` (presets with GPU load), `f1b.sh` (F1 in play, with pictures
   of the game's window). Each run takes the PC lock. Look at `pc_cpu_percent` in `memory.csv` before trusting a time.
 
-## 2026-12-31: phase 4, coverage of the pack (in progress)
+## 2027-01-01: phase 4, coverage of the pack
 
-- **State:** not ready to merge. Before the last two runs, 871 of 1,183 files were seen in the game and 656 were replaced,
-  with no load failure. All 656 were compared with the original by eye.
-- **Open crash:** run `j1` (the ending, pack on, OpenGL) stopped with 0xC0000005 inside `RtlAllocateHeap` at VBlank 42140,
-  just after a 2048x2048 PNG was loaded. This suggests heap corruption; the cause is unknown. The run without a pack went
-  past that point. Reproduce it with `tour "event 4"` before anything else.
-- **Animated palettes:** `Cycles` uses the pack image at the same phase of a complete cycle over other palette entries.
-  Native tests pass, but it is not proven on screen. Offline, the pack's waterfall is about 1.75 times brighter than the
-  original in every frame, so the single exact match of today should flash once per cycle.
-- **Codex review:** five findings on `Cycles` and the tour, all corrected, not reviewed again.
-- **Local tools:** `research/coverage` in the workspace. Runs `wg1` and `wg2` log where the waterfall is drawn (`[wf]`);
-  `k1` and `k2` visit the shrine after each victory.
-- **Next steps:** the crash, the waterfall on screen, Vulkan with the pack, the final report and map, the remaining documents.
+- **Goal:** recognise as much of the reference pack as possible and prove it with the game running.
+- **Findings:** the malformed and region names are safe to use. The pack was made from another edition's waterfall animation,
+  which the phase rule solves. What never appeared is listed in `COMPATIBILITY_REPORT.md`.
+- **Files and functions:** `sotc_pcsx2_textures.h` (`parseEntry`, `find`, `Cycles`), `findReplacement` and `k2D` in
+  `sotc_native.cpp`, `tools/texture_coverage.py`, `tools/qa/texture_tour.cpp`.
+- **Crash:** three runs stopped with 0xC0000005 in the second a sound device changed state, one of them without a pack.
+  See `KNOWN_ISSUES.md`. Start with the device notifications of miniaudio 0.11.21.
+- **Local tools:** `research/coverage` in the workspace: `packtours.sh` runs tours, `look.py` makes sheets of original and
+  pack images, `validated.csv` has the verdicts, `wfcmp.py` and `wflum.py` measure the waterfall.
+- **Tests and results:** `TEST_REPORT.md`, `COMPATIBILITY_REPORT.md`.
+- **Next steps:** a person playing, the PAL edition when a disc is available, the crash.
 
 ## 2026-12-31: phase 5, loading and memory
 

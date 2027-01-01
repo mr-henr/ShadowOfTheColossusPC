@@ -16,3 +16,5 @@
 - The graphics presets are Low, Original, Medium, High and Ultra, and include the size of pack textures. Settings of
   earlier versions keep their values.
 - `SOTC_TEXTURE_KEY_LOG` records the textures and palettes a run uses.
+- Animated palettes use the pack image at the same point of the animation, so the waterfall is replaced and does not flash.
+- The staff names of the ending are drawn in the USA edition, with or without a pack.

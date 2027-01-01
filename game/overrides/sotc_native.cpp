@@ -754,7 +754,7 @@ namespace sotc_native
         size_t at = 0, reach = 0;
         for (uint32_t level = 0, w = src.width, h = src.height; level < src.levels && w >= 1u && h >= 1u; ++level, w /= 2u, h /= 2u)
         {
-            const size_t bytes = src.psm == 0x00u ? static_cast<size_t>(w) * h * 4u : (src.psm == 0x13u ? static_cast<size_t>(w) * h : static_cast<size_t>(w) * h / 2u);
+            const size_t bytes = src.psm == 0x00u ? static_cast<size_t>(w) * h * 4u : (src.psm == 0x13u ? static_cast<size_t>(w) * h : (static_cast<size_t>(w) * h + 1u) / 2u);
             size_t read = bytes;
             if (src.psm != 0x00u && ((src.swizzleBits >> level) & 1u))
                 read = static_cast<size_t>(std::max(w / 2u, 1u)) * std::max(src.psm == 0x13u ? h / 2u : h / 4u, 1u) * 4u;
@@ -1015,6 +1015,7 @@ namespace sotc_native
     {
         // Keep the full texture's scale for replacements, which may be larger
         // than the guest atlas. The renderer can then repeat the cropped region.
+        width = std::min(width, texture.width);
         const uint32_t levels = std::bit_width(std::max(width, texture.height));
         texture.levels = std::min(texture.levels, levels);
         size_t src = 0, dst = 0;
@@ -3070,6 +3071,7 @@ namespace sotc_native
         {0x010A24C0u, 0x010A5270u}, // spriteDrawSpriteTexNoSet .. spriteDrawSpriteST2 (menus, title, map)
         {0x0108A288u, 0x0108A758u}, // drawFrontFog, fadeScreen, drawDemoBar (cinema bars)
         {0x0134B490u, 0x0134B6F8u}, // subtitles (pre-rendered lines, a textured sprite)
+        {0x0135EFB8u, 0x0135F9D8u}, // staff roll of the ending (scrolling glyphs)
         {0x013F6B20u, 0x013F8AA0u}, // all HUD gauge helpers, including the attack-charge ring
         {0x014033F0u, 0x01403558u}, // title menu backdrop
         {0x001C2DD0u, 0x001C30D0u}, // loading indicator (lines)

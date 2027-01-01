@@ -1,6 +1,8 @@
 # Project status
 
-Updated: 2027-01-01. Phases 0 to 3, 5 (loading and memory) and 6 (menu, launcher, sizes, disk cache and presets) done. Phase 4 (coverage of the pack) in progress. Full validation not started.
+Updated: 2027-01-01. Phases 0 to 6 done: the pack loads by file name, in the background, with known coverage
+(`COMPATIBILITY_REPORT.md`), and is chosen in the menu and the launcher, with sizes, presets and a disk cache. Full validation
+by a player and the PAL edition are not done.
 
 | Item | Value |
 | --- | --- |
