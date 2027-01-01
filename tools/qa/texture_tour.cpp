@@ -11,6 +11,8 @@
 //   area N x z     goes to the ground at a world position and stays
 //   area N x y z   the same at an exact height
 //   win N          does what the death of colossus N does: marks it dead and returns to the shrine
+//   fight N        starts a time attack against colossus N, as its stone does, and stays near it
+//   item N         gives Wander time attack reward N and puts it on
 //   event N        asks the game flow for an event: 1 game over, 4 ending, 5 return to the shrine
 //                  after a victory over the current colossus
 
@@ -33,6 +35,11 @@ namespace
 {
     constexpr uint32_t kUpdateCamera = 0x01162E30u;  // update_camera_obj: once a frame, in a guest thread
     constexpr uint32_t kBossIndex = 0x011DF6ECu;
+    // What st_gameflow reads when a stone's menu closes: the menu was open, it was the time attack
+    // one, "start" was chosen, and the colossus and mode to play.
+    constexpr uint32_t kStoneMenu = 0x01465BCCu, kReplayMenu = 0x01465D2Cu, kStonePhase = 0x01466D34u;
+    constexpr uint32_t kGiveItem = 0x0134FB58u; // omakeGetAndSelectSet: reward, from 0
+    constexpr uint32_t kFightBoss = 0x011E4098u, kFightMode = 0x011E409Cu;
     constexpr uint32_t kSetDeadBoss = 0x0134A338u, kSetActiveBoss = 0x013494D8u;
     constexpr uint32_t kSetBossProgress = 0x0134A000u; // time attack's: every colossus before kBossIndex is dead
     constexpr uint32_t kStartBossDemo = 0x01349A98u; // bossStatStartDemo
@@ -141,9 +148,8 @@ namespace
             const uint32_t object = get<uint32_t>(ram, kActorTable + slot * 24u);
             return object >= 0x00100000u && object < 0x02000000u - 0xACu && ram[object + 8u] == 9u ? object : 0u;
         };
-        uint32_t actor = index ? colossus(index) : 0u;
-        for (uint32_t slot = 1; !actor && slot < 512u; ++slot)
-            actor = colossus(slot);
+        // Animals have the same type: only the active group tells them apart.
+        const uint32_t actor = index ? colossus(index) : 0u;
         if (!actor)
             return false;
         const auto boss = get<std::array<float, 3>>(ram, actor + 0xA0u);
@@ -182,6 +188,24 @@ namespace
         {
             put(ram, kGameFlowEvent, step.number);
             std::fprintf(stderr, "[tour] step %zu event %d\n", g_next, step.number);
+            return;
+        }
+        if (step.kind == "item")
+        {
+            call(ram, ctx, runtime, kGiveItem, {static_cast<uint32_t>(step.number) - 1u, 0, 0, 0});
+            std::fprintf(stderr, "[tour] step %zu item %d\n", g_next, step.number);
+            return;
+        }
+        if (step.kind == "fight")
+        {
+            put(ram, kFightBoss, step.number - 1);
+            put(ram, kFightMode, 0);
+            put(ram, kReplayMenu, 0);
+            put(ram, kStonePhase, 8);
+            put(ram, kStoneMenu, 1);
+            g_move = Move::Boss;
+            g_point = 2; // it starts by itself
+            std::fprintf(stderr, "[tour] step %zu fight %d\n", g_next, step.number);
             return;
         }
         if (step.kind == "win")
@@ -322,7 +346,7 @@ namespace
                 step.at.push_back(value);
             const bool area = step.kind == "area";
             const size_t numbers = step.at.size();
-            if (!valid || !fields.eof() || (!area && step.kind != "boss" && step.kind != "win" && step.kind != "event") || step.number < (area ? 0 : 1) ||
+            if (!valid || !fields.eof() || (!area && step.kind != "boss" && step.kind != "win" && step.kind != "fight" && step.kind != "item" && step.kind != "event") || step.number < (area ? 0 : 1) ||
                 step.number > (area ? 99 : step.kind == "event" ? 8 : 16) || (area ? numbers == 1 || numbers > 3 : numbers != 0))
             {
                 std::fprintf(stderr, "[tour] bad step: %s\n", text.c_str());
