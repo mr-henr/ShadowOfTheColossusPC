@@ -98,6 +98,8 @@ USA disc, Windows, Iris Xe, complete Sad Origami pack. Times and memory are in `
 | Switching during play, OpenGL and Vulkan, keys sent to the game's window | 1K, 512, 4K, pack off, pack on, reload and clear cache. No failure. The textures came back each time |
 | Pictures of a scene with the pack on, off and on again, both renderers, by eye | The pack's textures, the originals, then the pack's again. Nothing missing |
 | Presets in F1, both renderers | Custom, High, Custom after a change of resolution, Original. The automatic texture size followed |
+| The complete pack installed from a ZIP of 3.8 GB, by the function behind the launcher's button | 1,203 of 1,203 files, same total size, chosen afterwards, nothing left behind. 155 s on a hard disk. A second install was refused |
+| 256 MB limit, 4K, no background loading and preloading, changed together in F1, OpenGL | No crash. Textures went down to the limit and up to 182 kept the original for lack of room. Scenes stopped for up to 4 s, as the option warns, with other work on the PC. Preloading wrote 1.3 GB |
 | Launcher's Textures page, English and Portuguese | Opened and captured. It found the pack and wrote the list the game reads |
 
 With Vulkan the game's picture is not drawn behind the open F1 menu. That is how the port already worked.
@@ -107,5 +109,5 @@ among them: the launcher removed the chosen texture size at every start, a chang
 pack's cache, and a ZIP was extracted inside the packs folder. One is left: the F10 development panel does not
 show or reset the texture size with the presets.
 
-Not tested: PAL, Android, Linux and macOS builds, packs with `texture-map.json` in the game, preloading and the memory
-limits in the game, a gamepad in the new page, colossus fights and save states while switching.
+Not tested: PAL, Android, Linux and macOS builds, packs with `texture-map.json` in the game, the cost of
+preloading on a quiet PC, a gamepad in the new page, colossus fights and save states while switching.

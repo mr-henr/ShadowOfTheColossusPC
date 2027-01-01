@@ -516,7 +516,7 @@ namespace fixture
         assert(hasText(pt ? "Sem correspondência: 20" : "Unmatched: 20"));
         assert(hasText(pt ? "Falhas: 4" : "Failed: 4"));
         assert(hasText(pt ? "Reduzidas por falta de memória: 5" : "Reduced for lack of memory: 5"));
-        assert(hasText(pt ? "Em espera: 6" : "Waiting: 6"));
+        assert(hasText(pt ? "Aguardando memória: 6" : "Waiting for memory: 6"));
         assert(hasText(pt ? "Memória em uso / limite: 2 MB / 4 MB" : "Memory used / limit: 2 MB / 4 MB"));
         assert(hasText(pt ? "Tamanho do cache: 1 MB" : "Cache size: 1 MB"));
         assert(hasText(pt ? "Acertos do cache: 9 (75%)" : "Cache hits: 9 (75%)"));

@@ -242,6 +242,18 @@ int main(int argc, char **argv)
     assert(tries == 3);
     assert(uploads.back() == 20);
 
+    // Refused for lack of room: kept for later, not a failure.
+    {
+        const auto before = stream.status();
+        stream.request(28, [&](uint64_t) -> std::optional<TextureImage> {
+            stream.recordResult(false, 0, true);
+            return std::nullopt;
+        });
+        stream.deliver(nullptr, false);
+        const auto after = stream.status();
+        assert(after.failed == before.failed && after.waiting == before.waiting + 1);
+    }
+
     // Drop ready, running and queued jobs, even if the new pack uses the same ids.
     std::promise<void> entered, resume;
     auto gate = resume.get_future();

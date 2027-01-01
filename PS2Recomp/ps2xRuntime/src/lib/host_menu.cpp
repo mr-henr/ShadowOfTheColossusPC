@@ -166,7 +166,7 @@ namespace
             {"Unmatched", "Sem correspondência"},
             {"Failed", "Falhas"},
             {"Reduced for lack of memory", "Reduzidas por falta de memória"},
-            {"Waiting", "Em espera"},
+            {"Waiting for memory", "Aguardando memória"},
             {"Memory used / limit", "Memória em uso / limite"},
             {"Cache size", "Tamanho do cache"},
             {"Cache hits", "Acertos do cache"},
@@ -1562,7 +1562,7 @@ namespace
         line("Unmatched", std::to_string(s.unmatched));
         line("Failed", std::to_string(s.failed));
         line("Reduced for lack of memory", std::to_string(s.reduced));
-        line("Waiting", std::to_string(s.waiting));
+        line("Waiting for memory", std::to_string(s.waiting));
         line("Memory used / limit", textureBytes(s.memoryBytes) + " / " + textureBytes(s.memoryLimit));
         line("Cache size", textureBytes(s.cacheBytes));
         const double reads = static_cast<double>(s.cacheHits) + s.cacheMisses;

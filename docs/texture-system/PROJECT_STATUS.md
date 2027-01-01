@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2026-12-31. Phases 0 to 3 and 5 (loading and memory) done. Phase 4 (coverage of the pack) in progress. Menu, launcher and full validation not started.
+Updated: 2027-01-01. Phases 0 to 3, 5 (loading and memory) and 6 (menu, launcher, sizes, disk cache and presets) done. Phase 4 (coverage of the pack) in progress. Full validation not started.
 
 | Item | Value |
 | --- | --- |

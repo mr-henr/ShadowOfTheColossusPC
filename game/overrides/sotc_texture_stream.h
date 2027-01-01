@@ -243,7 +243,10 @@ namespace sotc_texture_stream
                 else
                 {
                     ids.erase(next.id);
-                    ++(noMatch ? missed : failed);
+                    if (noMatch)
+                        ++missed;
+                    else if (!crowded) // those are in `waiting`
+                        ++failed;
                 }
             }
         }
