@@ -176,3 +176,17 @@ and ran them apart from their authors. No serious defect was found. Codex took n
 **No claim about pauses.** Each of these runs had isolated pauses of 1.4 to 2.4 s. Two control runs without a pack, one on `4256fa0` and
 one on the proof of concept build, had them too (2.4 and 1.6 s), at other moments and with the whole PC's CPU busy. So they are
 not caused by these changes, and these runs cannot confirm the earlier smooth ones either. Repeat the measurement on a quiet PC.
+
+### Codex review of the integrated branch
+
+Codex then read `0a7ed72`, including `f191b20`, `139b1a4`, `e2aba9c` and the two merges, without running anything. It found nothing
+serious and nothing lost in the merges. Four of its six findings are corrected: the key log missed results after a change of pack, a
+texture waiting for memory was logged as `load_failed`, a texture loaded again at full size counted as replaced twice, and
+`KNOWN_ISSUES.md` was wrong about the PAL edition.
+
+The other two are in code that comes from upstream, for 4-bit textures one pixel wide. None of the 890 4-bit textures in
+the logs of these runs reaches that width, in any level, so the code stays as it is.
+
+Checked with the correction: `texture_stream` fails without it, the seven native tests pass, and one OpenGL run with 128 MB for
+textures ended cleanly with no failure. In its log, 10 textures went from `waiting` to `replaced`. Codex
+read the correction too, and its two small findings are included.

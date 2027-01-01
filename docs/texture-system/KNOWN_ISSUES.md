@@ -24,6 +24,6 @@
   (`9481ab44c0c43f9f`, `ae922d4b9ab32f10`) and left several lines out, so those hints are blank or say another thing.
 - **Button prompts are not replaced:** the port draws its own in the game's text textures.
 - **The waterfall is brighter with the reference pack:** its images are denser than the original. The colour does not change.
-- **PAL edition:** the launcher and the pack importer refuse packs there, and the GS compatibility renderer never uses them.
-  The native renderer has nothing else against it. Not tested, because it needs a European disc; how many names of the
+- **PAL edition:** the launcher and the pack importer refuse packs there, and neither the GS compatibility renderer nor
+  the native renderer replaces textures with that disc. Not tested, because it needs a European disc; how many names of the
   reference pack match that edition is unknown.
