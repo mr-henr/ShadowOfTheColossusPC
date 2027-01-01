@@ -107,4 +107,4 @@ reviewed, corrected and tested.
   no input, `sample.sh` takes stacks with gdb, `inst/build.sh` times every GL call, `fix.sh` relinks a changed runtime in
   under a minute.
 - **Tests and results:** `TEST_REPORT.md`.
-- **Next steps:** the delivered folder still holds the old build. Test Vulkan and another GPU.
+- **Next steps:** the fix is installed in the delivered folder (previous files in `jogar/reserva-2027-01-01`). Test Vulkan and another GPU.

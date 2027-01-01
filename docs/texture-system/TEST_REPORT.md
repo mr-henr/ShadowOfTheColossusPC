@@ -302,3 +302,8 @@ Screenshots of the game window showed the opening drawn correctly. The Codex rev
 made: mouse speed no longer depends on the last drawn frame's time, and a screenshot key press is not held back.
 
 Not checked: Vulkan, another GPU or PC, Linux, the F1 menu, a physical mouse or controller, what a person sees.
+
+Installed afterwards in the delivered folder: `libps2_runtime.a` rebuilt from `6f9901b` and `game.exe` relinked with the
+launcher's link line. Launcher opened through `Jogar.cmd` and showed "Ready to play"; `--play` (the Play button itself was
+not clicked) reused the build without recompiling and ran the opening at 59 to 60 FPS after the first 5 s, with sound on.
+The user's settings were left as before. Previous files are in `jogar/reserva-2027-01-01`.
