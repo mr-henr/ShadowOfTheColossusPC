@@ -26,6 +26,10 @@
   real switch of the test PC cost up to 1.0 to 1.5 s, not split between the sound library and Windows.
 - **Endless loading in the test tool:** the game can stay on the loading screen after a game over forced outside a fight, and
   when the tool jumps from area 12 to area 18. Both happen with and without a pack. Not seen outside the tool.
+- **The test tool can flood the log near a colossus:** when `texture_tour` moves Wander closer (more than 60 units away),
+  its ground search can make the game jump to `0x1e0fd0`, which is not code, thousands of times. Not seen without the tool.
+- **Slow opening cinematic:** with no input, the opening ran at 4 to 5 FPS on the reference PC, in the fork and with the
+  official 1.2.46 runtime. Cause not investigated.
 - **Some hints say something else with the reference pack:** its author rewrote the sheets with the tutorial hints
   (`9481ab44c0c43f9f`, `ae922d4b9ab32f10`) and left several lines out, so those hints are blank or say another thing.
 - **Button prompts are not replaced:** the port draws its own in the game's text textures.
