@@ -10,6 +10,7 @@
 //   area N         goes to area N (row * 10 + column) and hops around it
 //   area N x z     goes to the ground at a world position and stays
 //   area N x y z   the same at an exact height
+//   win N          does what the death of colossus N does: marks it dead and returns to the shrine
 //   event N        asks the game flow for an event: 1 game over, 4 ending, 5 return to the shrine
 //                  after a victory over the current colossus
 
@@ -31,7 +32,9 @@
 namespace
 {
     constexpr uint32_t kUpdateCamera = 0x01162E30u;  // update_camera_obj: once a frame, in a guest thread
-    constexpr uint32_t kSetActiveBoss = 0x013494D8u; // bossStatSetActiveBoss
+    constexpr uint32_t kBossIndex = 0x011DF6ECu;
+    constexpr uint32_t kSetDeadBoss = 0x0134A338u, kSetActiveBoss = 0x013494D8u;
+    constexpr uint32_t kSetBossProgress = 0x0134A000u; // time attack's: every colossus before kBossIndex is dead
     constexpr uint32_t kStartBossDemo = 0x01349A98u; // bossStatStartDemo
     constexpr uint32_t kClipGroup = 0x0112D590u;     // segment against a collision group
     constexpr uint32_t kSetGeometry = 0x01341448u;   // actor, quaternion, position
@@ -134,8 +137,14 @@ namespace
     bool approachBoss(uint8_t *ram, const R5900Context &ctx, PS2Runtime *runtime, uint32_t player, const std::array<float, 3> &at)
     {
         const uint32_t index = get<uint32_t>(ram, kBossGroup) & 0xFFFFu;
-        const uint32_t actor = index ? get<uint32_t>(ram, kActorTable + index * 24u) : 0;
-        if (!actor || ram[(actor + 8u) & 0x01FFFFFFu] != 9u)
+        const auto colossus = [&](uint32_t slot) {
+            const uint32_t object = get<uint32_t>(ram, kActorTable + slot * 24u);
+            return object >= 0x00100000u && object < 0x02000000u - 0xACu && ram[object + 8u] == 9u ? object : 0u;
+        };
+        uint32_t actor = index ? colossus(index) : 0u;
+        for (uint32_t slot = 1; !actor && slot < 512u; ++slot)
+            actor = colossus(slot);
+        if (!actor)
             return false;
         const auto boss = get<std::array<float, 3>>(ram, actor + 0xA0u);
         const float dx = at[0] - boss[0], dz = at[2] - boss[2], distance = std::hypot(dx, dz);
@@ -175,6 +184,21 @@ namespace
             std::fprintf(stderr, "[tour] step %zu event %d\n", g_next, step.number);
             return;
         }
+        if (step.kind == "win")
+        {
+            const uint32_t record = bossRecord(ram, step.number);
+            if (!record)
+            {
+                std::fprintf(stderr, "[tour] skipped win %d: no boss table\n", step.number);
+                g_failed = true;
+                return;
+            }
+            call(ram, ctx, runtime, kSetDeadBoss, {record, 0, 0, 0});
+            call(ram, ctx, runtime, kSetActiveBoss, {step.number < 16 ? record + kBossRecord : 0u, 0, 0, 0});
+            put(ram, kGameFlowEvent, 5);
+            std::fprintf(stderr, "[tour] step %zu win %d\n", g_next, step.number);
+            return;
+        }
         int area = step.number;
         std::array<float, 4> offset{0.f, 300.f, 0.f, 0.f}, rotation{0.f, 0.f, 0.f, 1.f};
         if (step.kind == "boss")
@@ -186,7 +210,8 @@ namespace
                 g_failed = true;
                 return;
             }
-            call(ram, ctx, runtime, kSetActiveBoss, {record, 0, 0, 0});
+            put(ram, kBossIndex, step.number - 1);
+            call(ram, ctx, runtime, kSetBossProgress, {});
             area = ram[(record + 0x51u) & 0x01FFFFFFu];
             // The game's own arrival point for this arena (bossStatSekibanJumpSetHorsePos).
             offset = {-get<float>(ram, record + 0x64u), get<float>(ram, record + 0x68u) + 2.f, -get<float>(ram, record + 0x6Cu), 0.f};
@@ -297,8 +322,8 @@ namespace
                 step.at.push_back(value);
             const bool area = step.kind == "area";
             const size_t numbers = step.at.size();
-            if (!valid || !fields.eof() || (!area && step.kind != "boss" && step.kind != "event") || step.number < (area ? 0 : 1) ||
-                step.number > (area ? 99 : step.kind == "boss" ? 16 : 8) || (area ? numbers == 1 || numbers > 3 : numbers != 0))
+            if (!valid || !fields.eof() || (!area && step.kind != "boss" && step.kind != "win" && step.kind != "event") || step.number < (area ? 0 : 1) ||
+                step.number > (area ? 99 : step.kind == "event" ? 8 : 16) || (area ? numbers == 1 || numbers > 3 : numbers != 0))
             {
                 std::fprintf(stderr, "[tour] bad step: %s\n", text.c_str());
                 g_failed = true;

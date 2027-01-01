@@ -9,13 +9,16 @@
 #undef XXH_INLINE_ALL
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -234,6 +237,144 @@ namespace sotc_pcsx2_textures
                 clear.push_back(m);
         return clear;
     }
+
+    // A 16-colour palette that texAnim (0x010A9EA8) rotates between two entries,
+    // with steps in between: `source` is the palette it starts from.
+    struct Animation
+    {
+        std::array<uint32_t, 16> source;
+        uint32_t lo = 0, hi = 0, frames = 0;
+        int32_t step = 0;
+        bool blend = false;
+        bool operator==(const Animation &) const = default;
+    };
+
+    inline std::array<uint32_t, 16> animatedPalette(const Animation &a, uint32_t rotation, uint32_t frame, uint32_t frames)
+    {
+        const uint32_t span = a.hi - a.lo + 1;
+        const float part = frames ? static_cast<float>(frame) / static_cast<float>(frames) : 0.f;
+        auto palette = a.source;
+        for (uint32_t i = 0; i < span; ++i)
+        {
+            const uint32_t from = a.source[a.lo + (i + rotation) % span];
+            const uint32_t to = a.source[a.lo + (i + rotation + span + a.step) % span];
+            uint32_t color = 0;
+            for (unsigned shift = 0; shift < 32; shift += 8)
+            {
+                const int c = (from >> shift) & 255, d = (to >> shift) & 255;
+                color |= static_cast<uint32_t>(c + static_cast<int>(static_cast<float>(d - c) * part)) << shift;
+            }
+            palette[a.lo + i] = color;
+        }
+        return palette;
+    }
+
+    // A pack may hold one texture with a whole cycle of this animation over other
+    // entries of the same palette, as another edition of the game plays it. Then the
+    // image at the same point of that cycle stands in for this one. Everything is
+    // checked by hash: the pack must have each rotation, and `palette` must be a
+    // state of the game's own cycle. Otherwise the original stays.
+    // shortcut: one entry at a time in 16-colour palettes, extend when a pack needs more.
+    class Cycles
+    {
+    public:
+        const fs::path *find(const Index &index, const Key &key, const Animation &a, const uint32_t *palette)
+        {
+            if ((key.bits & 63u) != 0x14 || a.lo >= a.hi || a.hi > 15 || (a.step != 1 && a.step != -1))
+                return nullptr;
+            const auto &cycle = family(index, key, a);
+            if (cycle.empty())
+                return nullptr;
+            const uint32_t span = a.hi - a.lo + 1, frames = a.blend ? std::clamp(a.frames, 1u, 64u) : 1u;
+            for (uint32_t rotation = 0; rotation < span; ++rotation)
+                for (uint32_t frame = 0; frame < frames; ++frame)
+                    if (!std::memcmp(animatedPalette(a, rotation, frame, frames).data(), palette, 64))
+                    {
+                        const double at = phase(rotation, frame, frames, span, a.step);
+                        const auto distance = [at](const Frame &f) {
+                            const double d = std::abs(f.phase - at);
+                            return std::min(d, 1.0 - d);
+                        };
+                        return &std::min_element(cycle.begin(), cycle.end(), [&](const Frame &x, const Frame &y) {
+                            return distance(x) < distance(y);
+                        })->file->second;
+                    }
+            return nullptr;
+        }
+
+    private:
+        using File = std::unordered_map<Key, fs::path, KeyHash>::const_iterator;
+        struct Frame
+        {
+            double phase;
+            File file;
+        };
+        struct Family
+        {
+            uint64_t texels;
+            uint32_t bits;
+            Animation animation;
+            std::vector<Frame> frames;
+        };
+        std::vector<Family> m_families;
+
+        static double phase(uint32_t rotation, uint32_t frame, uint32_t frames, uint32_t span, int32_t step)
+        {
+            const double at = (rotation + step * static_cast<double>(frame) / frames) / span;
+            return at < 0 ? at + 1 : at;
+        }
+
+        const std::vector<Frame> &family(const Index &index, const Key &key, const Animation &a)
+        {
+            for (const auto &known : m_families)
+                if (known.texels == key.texels && known.bits == key.bits && known.animation == a)
+                    return known.frames;
+            auto &result = m_families.emplace_back(Family{key.texels, key.bits, a, {}}).frames;
+            // Cheap test first: most animated textures are not in the pack.
+            if (std::count_if(index.files.begin(), index.files.end(), [&](const auto &file) {
+                    return file.first.texels == key.texels && file.first.bits == key.bits;
+                }) < 3)
+                return result;
+            const auto lookup = [&](const Animation &other, uint32_t rotation, uint32_t frame, uint32_t frames) {
+                return index.files.find({key.texels, XXH3_64bits(animatedPalette(other, rotation, frame, frames).data(), 64), key.bits});
+            };
+            uint32_t nearest = ~0u;
+            for (uint32_t lo = 0; lo < 16; ++lo)
+                for (uint32_t hi = lo + 2; hi < 16; ++hi)
+                {
+                    const uint32_t distance = (lo > a.lo ? lo - a.lo : a.lo - lo) + (hi > a.hi ? hi - a.hi : a.hi - hi);
+                    if (lo > a.hi || hi < a.lo || distance > nearest)
+                        continue;
+                    Animation other = a;
+                    other.lo = lo;
+                    other.hi = hi;
+                    const uint32_t span = hi - lo + 1;
+                    std::vector<Frame> cycle;
+                    std::set<uint64_t> palettes;
+                    for (uint32_t rotation = 0; rotation < span; ++rotation)
+                        if (const auto file = lookup(other, rotation, 0, 1); file != index.files.end())
+                        {
+                            cycle.push_back({phase(rotation, 0, 1, span, a.step), file});
+                            palettes.insert(file->first.palette);
+                        }
+                    if (palettes.size() != span)
+                        continue;
+                    if (distance == nearest) // two cycles fit as well as each other
+                    {
+                        result.clear();
+                        continue;
+                    }
+                    for (uint32_t frames = 2; a.blend && frames <= 16; ++frames)
+                        for (uint32_t rotation = 0; rotation < span; ++rotation)
+                            for (uint32_t frame = 1; frame < frames; ++frame)
+                                if (const auto file = lookup(other, rotation, frame, frames); file != index.files.end())
+                                    cycle.push_back({phase(rotation, frame, frames, span, a.step), file});
+                    nearest = distance;
+                    result = std::move(cycle);
+                }
+            return result;
+        }
+    };
 
     inline bool writePackReport(const Index &index, const fs::path &path)
     {

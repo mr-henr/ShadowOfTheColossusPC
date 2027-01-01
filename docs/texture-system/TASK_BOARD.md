@@ -10,7 +10,7 @@
 | Comparative analysis and architecture (proof of concept scope) | Proof of concept thread | `COMPARATIVE_ANALYSIS.md`, `ARCHITECTURE.md` | Done |
 | Proof of concept | Proof of concept thread (Codex wrote the module, Claude reviewed and tested) | `feature/texture-identification` | Done, integrated |
 | Phase 5, loading and memory | Streaming thread (Codex wrote it, Claude reviewed, corrected and tested) | `codex/texture-streaming`: renderers, `sotc_texture_stream.h`, `sotc_texture_mods.h`, `sotc_texture_dds.h`, `requestReplacement` in `sotc_native.cpp` | In review |
-| Phase 4, coverage of the pack | Coverage thread | `codex/texture-pack-coverage`: `sotc_pcsx2_textures.h`, `findReplacement` in `sotc_native.cpp` | In progress |
+| Phase 4, coverage of the pack | Coverage thread | `codex/texture-pack-coverage`: `sotc_pcsx2_textures.h`, `findReplacement` in `sotc_native.cpp`, `tools/texture_coverage.py`, `tools/qa` | In review |
 | Phase 6, menu, quality limits and disk cache | Menu thread (Codex writes it, Claude reviews and tests) | `codex/texture-menu`: `texture_packs.*`, `host_menu.cpp`, `sotc_texture_stream.h`, `sotc_texture_mods.h`, `sotc_texture_cache.h`, pack selection in `sotc_native.cpp`, `discardTextures` in the renderers, `tools/desktop` | In progress |
 
 ## Waiting for GenissonEmilio's approval

@@ -2,20 +2,37 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
-## 2026-12-31: phase 6, menu, quality limits and disk cache (in progress)
+## 2027-01-01: phase 6, menu, sizes, disk cache and presets
 
-Branch `codex/texture-menu`, started from `codex/texture-pack-coverage` at `07b6347`. Codex wrote it, Claude reviewed and corrected it, and
-a second Codex review was applied.
+Branch `codex/texture-menu`, with `codex/texture-pack-coverage` merged in. Codex wrote the first version and reviewed the rest; Claude
+reviewed, corrected and tested.
 
-- Done: `texture_packs.{h,cpp}` (choices shared by the menu, the settings file and the game), the F1 tab Textures, live pack switching
-  (`applyTextures`, `Stream::reset`, `discardTextures`), `sotc_texture_cache.h`, the launcher's Textures page with the packs folder and ZIP install.
-- Checked on Windows: the port compiles and links; the native tests for textures, stream, cache, menu, async builds and the Vulkan worker pass;
-  `test_graphics.py` fails only in the six cases that need Linux, as before; the launcher page was opened and captured in English and Portuguese.
-- **Never run in the game yet.** Not measured: any quality, cold and warm cache, the wait for a replacement, live switching, Vulkan.
-- Next: `bench/menu/runs.sh name:quality:cache[:api[:scale]]` on D: (quality 0 to 6 or `off`, cache `cold`, `warm` or `none`) takes the PC lock for each run.
-  `bench/menu/run_game.py --keys` posts keys to the game's window, for switching in the F1 menu. Then the F1 captures, the other documents and the pull request.
-- Known and left: a run with only `SOTC_TEXTURE_MOD_DIR` saves pack id 1 over the player's choice; a colossus' death mask can miss one frame after a switch.
-- The coverage thread is changing `findReplacement` (one more parameter) and `TexSource`: expect a conflict in `sotc_native.cpp`.
+- **State:** complete on Windows with the USA disc, on OpenGL and Vulkan (`TEST_REPORT.md`, `BENCHMARKS.md`). Merge the coverage branch first.
+- **Where:** `texture_packs.{h,cpp}` holds the choices shared by the menu, the settings file and the game; `applyTextures` and `deliverTextures` in
+  `sotc_native.cpp` apply them; `sotc_texture_cache.h` is the disk cache; the F1 pages are in `host_menu.cpp`; the launcher's in `tools/desktop`.
+- **Presets:** the numbers in the settings file did not change (1 Original, 5 Medium, 6 High, 7 Ultra). In the code `kPresetMedium` is the one shown
+  as Original on the desktop. The texture size belongs to a preset through `currentPreset()` and `followPresetTextures()` in `host_menu.cpp`.
+- **A pack's data lives in `ActivePack`:** index, map and palette cycles, touched only by the loading thread. Nothing of a pack may be
+  `thread_local` or static, or it survives a switch.
+- **Known and left:** a run with only `SOTC_TEXTURE_MOD_DIR` saves pack id 1 over the player's choice; a colossus' death mask can miss one
+  frame after a switch; the F10 development panel does not include the texture size in the presets.
+- **Local tools** in `bench/menu` of the workspace: `runs.sh` (sizes and cache), `presets.sh` (presets with GPU load), `f1b.sh` (F1 in play, with pictures
+  of the game's window). Each run takes the PC lock. Look at `pc_cpu_percent` in `memory.csv` before trusting a time.
+
+## 2026-12-31: phase 4, coverage of the pack (in progress)
+
+- **State:** not ready to merge. Before the last two runs, 871 of 1,183 files were seen in the game and 656 were replaced,
+  with no load failure. All 656 were compared with the original by eye.
+- **Open crash:** run `j1` (the ending, pack on, OpenGL) stopped with 0xC0000005 inside `RtlAllocateHeap` at VBlank 42140,
+  just after a 2048x2048 PNG was loaded. This suggests heap corruption; the cause is unknown. The run without a pack went
+  past that point. Reproduce it with `tour "event 4"` before anything else.
+- **Animated palettes:** `Cycles` uses the pack image at the same phase of a complete cycle over other palette entries.
+  Native tests pass, but it is not proven on screen. Offline, the pack's waterfall is about 1.75 times brighter than the
+  original in every frame, so the single exact match of today should flash once per cycle.
+- **Codex review:** five findings on `Cycles` and the tour, all corrected, not reviewed again.
+- **Local tools:** `research/coverage` in the workspace. Runs `wg1` and `wg2` log where the waterfall is drawn (`[wf]`);
+  `k1` and `k2` visit the shrine after each victory.
+- **Next steps:** the crash, the waterfall on screen, Vulkan with the pack, the final report and map, the remaining documents.
 
 ## 2026-12-31: phase 5, loading and memory
 
