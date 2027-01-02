@@ -121,6 +121,20 @@ SCHEDULER_OBJECT_COMPATIBILITY = {
         "aa94b5cd3e667742cd25e7c119410e7a9a8c798426a27fb99718ace142bfb606":
             "65cc1d27aefd22896ca3ab61f8bb4c592e5af31e84a4c447b93c9ab6482ae223",
     },
+    # Texture formats and the notification query, for the host alone: no unit includes
+    # these headers either (clang -M over one unit of every include list).
+    "PS2Recomp/ps2xRuntime/include/runtime/achievements.h": {
+        "b7ee7bc55bc7f68ade28b01774bdd618340730f4c088629e5cd67e1ba1566b1b":
+            "53e7060ff4adf4a8a3bb67b6ce6b8ea63806f68c1e4f7a1aa50c1a67e5a8ef45",
+        "c37891bedb8be9d92eb2c0216d37d74e0b2270d64ae187eef0e8dd15e1a7c927":
+            "02870401e7f3eff70821b879794c63dcc5217e9f75550d4876d595b4f767a77e",
+    },
+    "PS2Recomp/ps2xRuntime/include/runtime/native_renderer.h": {
+        "242605554afe047f38c589cee22930a1bacfdfa5cdcffb0a4621a2136b4d4d23":
+            "23206dc406d33ef4fa74e661cd418e7e40226a78d9b781e9261b105be642cc4b",
+        "d2bd0b610b77f2851c1991ff56b92b7f52c69ba18d86a6c7551e21546b3807aa":
+            "c52acaaae8b844fc135f968d0a5920af5d627800eb74fa36511114ff852da308",
+    },
 }
 
 
