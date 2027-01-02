@@ -304,6 +304,24 @@ int main()
     lifeReg(0x010A4290u, 0x08u, repeat64);
     lifeReg(0x010A34E8u, 0x00u, 0x16u);
     assert(!(g_2d.prim & kLifeBarRepeatMask));
+
+    // spriteDrawSprite's CLAMP reaches its own draw. One that repeats starts another batch.
+    g_2d = {};
+    const auto sprite = [&](uint64_t clamp) {
+        lifeReg(0x010A37F4u, 0x08u, clamp);
+        lifeReg(0x010A3B64u, 0x00u, 0x116u);
+        lifeReg(0x010A3E20u, 0x04u, 0x81008000u);
+        lifeReg(0x010A3E20u, 0x04u, 0x81808700u);
+    };
+    sprite(5u); // what spriteInitObject asks for: CLAMP, CLAMP
+    assert(g_2d.batch.size() == 6 && ((g_2d.batchPrim & kSpriteClampMask) >> kSpriteClampShift) == 3u);
+    const uint64_t clampedKey = g_2d.batchKey;
+    g_2d.batch.clear(); // not drawn here
+    sprite(4u); // REPEAT, CLAMP
+    assert(g_2d.batchKey != clampedKey && ((g_2d.batchPrim & kSpriteClampMask) >> kSpriteClampShift) == 2u);
+    lifeReg(0x010A37F4u, 0x08u, 5u);
+    lifeReg(0x0134B500u, 0x00u, 0x116u); // another draw path
+    assert(!(g_2d.prim & kSpriteClampMask));
     g_2d = {};
     g_requested = 0;
 
