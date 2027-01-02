@@ -354,7 +354,7 @@ Follow the [Android texture pack instructions](PS2Recomp/android/README.md#textu
   extracted pack and select that folder. You can enable the pack without dumping
   textures. Keep the same folder layout relative to the map.
 
-  To create a map for Android, disable texture replacements in PCSX2 and dump the original
+  To create a map, disable texture replacements in PCSX2 and dump the original
   textures from the USA disc. Enable texture export in the port and visit the same
   areas in both builds. Select the extracted pack, click **Pair with PCSX2 dumps…**
   and choose the PCSX2 `dumps` directory. The importer compares dimensions
