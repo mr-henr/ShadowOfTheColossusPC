@@ -48,4 +48,5 @@
   picture. The game asks for CLAMP on these sprites (`spriteInitObject`, `0x010a1d50`), which leaves those 8 pixels blank.
   The native renderer ignores that request for 2D sprites and repeats the picture, so they show the "V" that starts the
   row ("Vibração"). The same code is in 1.2.46. Found by reading the disc data, the game's code and the renderer; not
-  compared in the running game yet.
+  compared in the running game yet. Fix built on `fix/menu-sprite-clamp`, not merged: it still needs the
+  check in the running game.
