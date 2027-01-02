@@ -341,6 +341,9 @@ def stage_compiler(build, prefix, root):
     fsr_license = ROOT / "PS2Recomp/ps2xRuntime/third_party/amd-fsr/LICENSE"
     if fsr_license.is_file():
         copy(fsr_license, compiler / "licenses/AMD-FSR.LICENSE")
+    third_party = ROOT / "PS2Recomp/ps2xRuntime/third_party"
+    copy(third_party / "xxhash/LICENSE", compiler / "licenses/xxHash.LICENSE")
+    copy(third_party / "stb_dxt/LICENSE", compiler / "licenses/stb_dxt.LICENSE")
     dependency_closure(root, prefix)
 
     licenses = compiler / "licenses"
