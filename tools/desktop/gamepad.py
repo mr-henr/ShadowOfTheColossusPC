@@ -185,6 +185,9 @@ class Gamepad:
             # GTK owns the window; SDL has no focused SDL window of its own.
             # The caller gates all polling by GTK focus and game lifecycle.
             self.sdl.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", b"1")
+            # SDL otherwise switches Bluetooth PlayStation pads to a report that DirectInput,
+            # and so the game, cannot read. It stays that way until the pad is turned off.
+            self.sdl.SDL_SetHint(b"SDL_JOYSTICK_ENHANCED_REPORTS", b"0")
             if self.sdl.SDL_InitSubSystem(self.FLAGS) != 0:
                 self.error = (self.sdl.SDL_GetError() or b"SDL2 initialization failed").decode(errors="replace")
                 self.next_scan = now + 1.
