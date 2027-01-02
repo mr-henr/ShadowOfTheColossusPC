@@ -2,6 +2,18 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-02: in-game settings installed in the delivered folder
+
+`feature/in-game-settings` (`83973ef`) was built clean and installed in the delivered folder: `libps2_runtime.a`,
+`libsotc-windows-base.a` and a relinked `game.exe` (sha256 `d759bc19...`). The launcher, with the Bluetooth controller
+fix, was not touched. To go back, copy the two libraries, `game.exe` and `complete.json` from
+`reserva-2027-01-02-antes-do-menu`.
+
+Checked there: the launcher opens from `Jogar.cmd` and reports the game ready; started through the launcher, the pause
+menu's pages answer to Windows key events (Q/E, up/down, left/right, Enter, Backspace) at 59-60 FPS, and a change is
+written to the settings file and undone. Saves and settings matched the backup afterwards. Not checked there: the title
+menu's Options and a controller. The Linux build of the branch is still untested.
+
 ## 2027-01-02: settings in the game's own Options screen
 
 - **Goal:** the F1 settings inside the title menu's and the pause menu's Options, without an overlay, in a branch the
