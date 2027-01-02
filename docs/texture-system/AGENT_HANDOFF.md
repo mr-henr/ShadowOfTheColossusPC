@@ -2,6 +2,25 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-02: settings in the game's own Options screen
+
+- **Goal:** the F1 settings inside the title menu's and the pause menu's Options, without an overlay, in a branch the
+  port's author can take or leave.
+- **Branch:** `feature/in-game-settings`, one commit on top of `feature/pcsx2-texture-packs`. Not merged here.
+- **Findings:** Options is one screen (`optionMenuScript` 0x013AE3C8) for title and pause. Its state function 0x013AE1E8
+  (a0 menu, a2 state block: +0xC state, +0x14 input delay start) runs once per frame and is the only hook. The four
+  letter atlases are resident in both menus; a pack keeps the words' places, not the letters', so the letters of a
+  replacement are found in its picture (`sotc_menu_font::find`). Layers hold their shown state in the low nibble of +8.
+- **Files and functions:** `game/overrides/sotc_game_settings.h` (`frame`), `sotc_menu_font.h` (recipes, `find`, `Font`),
+  `ps2xRuntime/src/lib/game_settings.h` and `updatePages`/`changeRow` in `host_menu.cpp`, `readMenuFont` in
+  `sotc_native.cpp`, `covered` in `sotc_option_input.h`.
+- **Tests:** `tests/native/menu_font.cpp`. In the game, hidden window: title and pause, original and pack letters,
+  English and Portuguese discs, controller and stick, keyboard prompts, OpenGL and Vulkan, presets, pack off and on,
+  Screen Placement and back, state saved on a page and loaded on another. Not tested: a physical keyboard's Left and
+  Right on the pages (the window must have the focus), Linux.
+- **Known:** `native_renderer::Tuning` is written by the host thread while the game reads it, as with F1.
+- **Local tools:** `bench/gamemenu` (routes, sheets, letter tables).
+
 ## 2027-01-01: upgrading from 1.2.46
 
 - **Goal:** nothing a 1.2.46 player saw may disappear after upgrading.

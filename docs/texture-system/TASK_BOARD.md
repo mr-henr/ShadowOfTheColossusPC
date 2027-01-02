@@ -15,16 +15,7 @@
 | Crash with sound devices | Audio crash thread (Claude wrote it) | `claude/audio-device-crash`: `ps2xRuntime/CMakeLists.txt`, `tools/qa/audio_reroute.c` | Done, integrated |
 | Slow menu and co-op | Opening thread (Claude wrote it, Codex reviewed) | `claude/overlay-vsync-stall`: `ps2_runtime.cpp`, `desktop_video.cpp`, `desktop_frame_pacing.h` | Done |
 | Slow opening cinematic | Opening thread (Claude wrote it, Codex reviewed) | `claude/vsync-render-stall`: window loop in `ps2_runtime.cpp`, `desktop_input.cpp`, `achievements.*`, `tests/native/desktop_input.cpp` | Done |
+| Settings in the game's own Options screen | In-game settings thread (Claude wrote it, Codex reviewed) | `feature/in-game-settings`, on top of `feature/pcsx2-texture-packs`: `sotc_game_settings.h`, `sotc_menu_font.h`, `game_settings.h`, `host_menu.cpp`, a hook in `sotc_native.cpp` | Done, kept apart from the integration branch |
 
-## Waiting for GenissonEmilio's approval
-
-- **Settings inside the game's own menus** (idea of the fork's owner, 2026-12-31; do not start before the port's author agrees): replace the F1 menu with
-  settings reached from the title menu and from the pause menu, looking as if they were part of the original game.
-  - Title menu: feasible on the USA edition. The LAN co-op work already adds a Multiplayer item with its own pages there, with the game's lettering
-    (`sotc_coop_title.h`, `sotc_title_lettering.h`, `docs/TITLE-MENU-MULTIPLAYER.md`). The same way fits a settings item.
-  - Pause menu: not studied. The PAL edition would need its own addresses.
-  - The options do not depend on the F1 screen: the values live in `texture_packs.h`, `native_tuning.h` and `hostmenu::settings()`, and
-    `valueText`/`change` in `host_menu.cpp` hold the rules apart from the drawing. Those two would move to a shared file when there is a second screen.
-  - F1 would still be needed where the game's menus cannot be reached, such as Android and videos.
-  - Reminder: when the texture work is finished, remind the fork's owner to talk to GenissonEmilio about this idea. Suggested proposal: add the
-    built-in menu first and keep F1 as an alternative until the new one is complete.
+The fork's owner decided on 2027-01-02 to build the in-game settings before talking to GenissonEmilio, in a branch of their own, so that the port's
+author can take the texture packs with or without them. F1 stays. The PAL edition would need its own addresses.
