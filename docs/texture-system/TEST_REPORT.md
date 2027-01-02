@@ -357,4 +357,10 @@ After turning the controller off and on (report `0x01`), its own `gamepad.py` wa
 | With the hint set to `0` | `0x01` |
 | Before the change | `0x11` |
 
-Not checked: buttons in the game after the change (needs the owner), DualSense, USB, rumble in the game over Bluetooth.
+The owner then played with the installed file: the controller worked, and the report stayed `0x01` while connected.
+
+The controller dropped twice during that run (Windows logged `HidBth` event 2, out of range or not responding), with
+its battery at 15%. The game sends nothing to a DirectInput pad (rumble goes through XInput only), so the battery or the
+Bluetooth link are the likely causes; neither was confirmed.
+
+Not checked: a charged battery, DualSense, USB.
