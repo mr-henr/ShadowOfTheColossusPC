@@ -33,13 +33,13 @@ def pack_content(folder):
         if linked(root) or root.name.casefold() == "dumps":
             continue
         manifest = root / "texture-map.json"
-        if not linked(manifest) and manifest.is_file():
+        if manifest.is_file():
             return root, "manifest"
         with os.scandir(root) as entries:
             for entry in entries:
                 if entry.is_dir(follow_symlinks=False):
                     pending.append(root / entry.name)
-                elif entry.is_file(follow_symlinks=False):
+                elif entry.is_file():
                     if TEXTURE_NAME.fullmatch(entry.name):
                         return root, "native"
                     identity = pcsx2_id(entry.name)
@@ -203,7 +203,7 @@ class TextureMods:
             return self.write_map(folder, matches, report, "pcsx2", key=key, dumps=str(dumps))
         if kind == "native":
             for path in root.iterdir():
-                if TEXTURE_NAME.fullmatch(path.name) and not linked(path) and self.dimensions(path):
+                if TEXTURE_NAME.fullmatch(path.name) and self.dimensions(path):
                     break
             else:
                 raise ValueError(tr("A pasta contém nomes de textura no formato esperado, mas nenhum PNG ou DDS válido nos formatos BC1, BC2, BC3 ou BC7."))
@@ -232,18 +232,22 @@ class TextureMods:
         if not report["matched"]:
             raise ValueError(tr("Nenhuma textura foi adaptada. {report}").format(report=report_text(report)))
         payload = encode_map(matches).encode("utf-8")
-        digest = hashlib.sha256(payload).hexdigest()
+        digest = self.store_map(payload).stem
+        return {"folder": str(folder), "map": digest, "format": kind, "report": report, **metadata}
+
+    def store_map(self, payload):
+        path = self.maps / f"{hashlib.sha256(payload).hexdigest()}.tsv"
         self.maps.mkdir(parents=True, exist_ok=True)
         pending = None
         try:
             with tempfile.NamedTemporaryFile(dir=self.maps, delete=False) as stream:
                 pending = Path(stream.name)
                 stream.write(payload)
-            pending.replace(self.maps / f"{digest}.tsv")
+            pending.replace(path)
         finally:
             if pending is not None:
                 pending.unlink(missing_ok=True)
-        return {"folder": str(folder), "map": digest, "format": kind, "report": report, **metadata}
+        return path
 
     def active_cache(self, state, folder):
         if folder is None:
@@ -315,20 +319,40 @@ class TextureMods:
         state = self.state()
         rows = ["id\tname\tfolder\tmap\talpha\n"]
         for folder, (root, kind) in packs.items():
-            # A map paired with PCSX2 dumps is only for export: the game finds more textures by their names.
-            cache = self.active_cache(state, folder) if kind == "manifest" else None
-            path = self.map_path(cache)
-            if kind == "manifest" and (not path or cache.get("format") != "manifest" or not path.is_file()):
-                continue
+            cache = self.active_cache(state, folder)
+            if kind == "manifest":
+                path = self.map_path(cache)
+                if not path or cache.get("format") != "manifest" or not path.is_file():
+                    continue
+                alpha = "gs" if cache.get("alpha") == "gs" else ""
+            else:
+                # Textures paired by an earlier launcher stay; the game finds the others by their names.
+                path = self.paired_map(cache, folder, root) if kind == "pcsx2" else None
+                alpha = "gs+names" if path else ""
             if re.search(r"[\t\r\n]", str(root)) or (path and re.search(r"[\t\r\n]", str(path))):
                 continue
-            alpha = "gs" if cache and cache.get("alpha") == "gs" else ""
             name = re.sub(r"[\t\r\n]", " ", folder.name)
             rows.append(f"{self.pack_id(folder)}\t{name}\t{root}\t{path or ''}\t{alpha}\n")
         listing = self.packs.parent / "packs.tsv"
         atomic_text(listing, "".join(rows))
         environment.update(SOTC_TEXTURE_PACKS=str(listing), SOTC_TEXTURE_CACHE_DIR=str(self.cache))
         return environment
+
+    def paired_map(self, cache, folder, root):
+        """The pairing map of an earlier launcher, relative to the folder the game reads names from."""
+        path = self.map_path(cache) if cache and cache.get("format") == "pcsx2" else None
+        if not path or not path.is_file():
+            return None
+        if root == folder:
+            return path
+        prefix = root.relative_to(folder).as_posix() + "/"
+        header, *lines = path.read_text(encoding="utf-8").split("\n")[:-1]
+        matches = {}
+        for line in lines:
+            native_id, relative = line.split("\t", 1)
+            if relative.startswith(prefix):
+                matches.setdefault(native_id, []).append(relative.removeprefix(prefix))
+        return self.store_map(encode_map(matches).encode("utf-8"))
 
     def cache_files(self):
         if not linked(self.cache) and self.cache.is_dir():

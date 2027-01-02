@@ -13,6 +13,7 @@ namespace texture_packs
         uint32_t id = 0; // chosen by the launcher, below 2^24: the settings file keeps numbers as floats
         std::string name, folder, map; // UTF-8; `map` is empty for packs found by file name
         bool gsAlpha = false; // the map's images already use the GS alpha scale (0x80 is opaque)
+        bool namesToo = false; // the map only covers some textures; the others are found by file name
     };
 
     // Largest side of a pack texture. Smaller images are never enlarged.

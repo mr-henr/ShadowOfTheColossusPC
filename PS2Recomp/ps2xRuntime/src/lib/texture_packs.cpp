@@ -81,12 +81,13 @@ namespace texture_packs
             const auto end = id.data() + id.size();
             const auto parsed = std::from_chars(id.data(), end, pack.id);
             if (parsed.ec != std::errc{} || parsed.ptr != end || !pack.id || pack.id > maxId ||
-                fields[1].empty() || fields[2].empty() || (!line.empty() && line != "gs"))
+                fields[1].empty() || fields[2].empty() || (!line.empty() && line != "gs" && line != "gs+names"))
                 return false;
             pack.name = fields[1];
             pack.folder = fields[2];
             pack.map = fields[3];
-            pack.gsAlpha = line == "gs";
+            pack.gsAlpha = !line.empty();
+            pack.namesToo = line == "gs+names";
             return true;
         }
 
