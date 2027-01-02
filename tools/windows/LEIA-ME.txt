@@ -1,5 +1,11 @@
 Shadow of the Colossus PC — Windows x86_64
 
+Versão 1.2.4601: fork não oficial (github.com/mr-henr/ShadowOfTheColossusPC) do port de GenissonEmilio
+(github.com/GenissonEmilio/ShadowOfTheColossusPC), versão 1.2.46, com pacotes de texturas do PCSX2.
+Nenhum pacote de texturas vem junto. As atualizações do launcher vêm deste fork.
+Os dados ficam na pasta data, ao lado do launcher. Na primeira abertura ela recebe uma cópia do perfil
+que já exista em %LOCALAPPDATA%\ShadowOfTheColossusPC.
+
 Extraia a pasta inteira e abra ShadowOfTheColossusPC.exe.
 Escolha a imagem ISO, ZIP, RAR ou 7Z do seu disco USA SCUS-97472 ou PAL SCES-53326.
 A preparação compila o jogo no seu computador e salva o executável para
