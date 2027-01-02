@@ -160,7 +160,8 @@ namespace desktop_video
 
     constexpr bool presentationStalled(uint64_t durationUs) { return durationUs >= 100000u; }
 
-    void updatePresentation(bool vsync, bool cap30, int factor, bool visible);
+    // `overlay`: the window redraws at every turn, so on Windows it paces itself instead of waiting for VSync.
+    void updatePresentation(bool vsync, bool cap30, int factor, bool visible, bool overlay = false);
     // The time one host loop turn takes at best, in microseconds.
     double presentationTurnUs();
 
