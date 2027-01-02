@@ -3947,6 +3947,15 @@ void PS2Runtime::run()
     const char *holdRepeats = std::getenv("SOTC_ANDROID_HOLD_REPEATS");
     const bool holdRepeatedPictures = !holdRepeats || std::strcmp(holdRepeats, "0") != 0;
     desktop_video::HeldPicture heldPicture;
+    // What drawHostFrame puts over the picture, and what may change without a new one.
+    const auto overlayOnScreen = [&] {
+        bool overlay = hostmenu::isOpen() || savestates::busy() || ps2x::achievements::drawsToast() ||
+                       m_debugUiInitialized || coop::role() != coop::Role::Off;
+#if !defined(__ANDROID__)
+        overlay |= screenshots && screenshots->pending();
+#endif
+        return overlay;
+    };
 #endif
     while (!isStopRequested() && !gameThreadFinished.load(std::memory_order_acquire))
     {
@@ -4083,8 +4092,15 @@ void PS2Runtime::run()
         // the pictures added go on top of those.
         const bool presentCap30 = frameCap30 && !frameGeneration;
 #endif
+#if defined(_WIN32) && !defined(__linux__)
+        // A window that cannot hold its pictures (see heldPicture) must not wait for VSync either.
+        const bool redrawsEveryTurn = overlayOnScreen() || drewOverMessage;
+#else
+        constexpr bool redrawsEveryTurn = false;
+#endif
         desktop_video::updatePresentation(hostmenu::settings().vsync, presentCap30,
-                                          frameGeneration ? hostmenu::frameGenerationFactor() : 1, visible);
+                                          frameGeneration ? hostmenu::frameGenerationFactor() : 1, visible,
+                                          redrawsEveryTurn);
 #else
         {
             // Renderer setting 'Cap at 30 fps': the picture shown every other
@@ -4857,13 +4873,7 @@ void PS2Runtime::run()
             hostFrame, surface, GetScreenWidth(), GetScreenHeight(),
             panelVideo.screenMode.load(std::memory_order_relaxed), panelVideo.upscaleFsr, native_renderer::tuning().fxaa,
             panelVideo.showFps.load(std::memory_order_relaxed)};
-        // What drawHostFrame puts over the picture, and what may change
-        // without a new one.
-        bool panelOverlay = hostmenu::isOpen() || savestates::busy() || ps2x::achievements::drawsToast() ||
-                            m_debugUiInitialized || coop::role() != coop::Role::Off;
-#if !defined(__ANDROID__)
-        panelOverlay |= screenshots && screenshots->pending();
-#endif
+        const bool panelOverlay = overlayOnScreen();
         // The counter in the corner counts whole seconds while it is drawn.
         const bool heldTurn = holdRepeatedPictures && nativeOnScreen && sharedNative.texture != 0 && !frameGeneration &&
                               GetTime() - fpsWindowStart < 1.0 && heldPicture.hold(panelPicture, panelOverlay);

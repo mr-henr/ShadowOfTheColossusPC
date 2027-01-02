@@ -326,3 +326,17 @@ A read-only watcher followed the process, `last-game.log` and the saved settings
 | PS4 controller over Bluetooth (owner) | Apparently not recognised by the game |
 
 Not checked: a fight, mouse and keyboard controls, a sound device switch during this session.
+
+## Slow F1 menu and co-op, 2027-01-01
+
+Reference PC, OpenGL, VSync on, fullscreen, preset Medium with the reference pack, opening with no input. F1 posted to
+the test window at 25 s and 50 s.
+
+| Build | Before the menu | Menu open, nothing changed | After closing |
+|---|---|---|---|
+| `6f9901b` | 57 to 61 FPS | 10 to 11 FPS | 60 FPS |
+| `307ff6a` | 58 to 60 FPS | 59 to 60 FPS | 59 to 60 FPS, VSync back |
+
+The owner's play test the same day stalled at 4 FPS for 8 s at 4 min 35 s. Its log shows co-op starting to host right
+before, which kept the overlay flag up: the same path as the menu. Co-op itself was not run again (hosting would open a
+network port and a firewall prompt). Not checked: Vulkan, another GPU or PC, Linux, Android, tearing by eye.

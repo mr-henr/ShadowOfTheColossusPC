@@ -501,14 +501,14 @@ void updatePresentation(bool vsync, bool cap30, bool frameGeneration)
 
 double presentationTurnUs() { return turnUs; }
 
-void updatePresentation(bool vsync, bool cap30, int factor, bool visible)
+void updatePresentation(bool vsync, bool cap30, int factor, bool visible, [[maybe_unused]] bool overlay)
 {
     const bool frameGeneration = factor > 1;
     bool softwareVsync = false;
 #if defined(_WIN32) && !defined(__linux__)
     vsyncRecovery.setRequested(vsync);
-    softwareVsync = visible && vsyncRecovery.software();
-    vsync = vsyncRecovery.hardware();
+    softwareVsync = visible && vsync && (vsyncRecovery.software() || overlay);
+    vsync = vsyncRecovery.hardware() && !overlay;
 #endif
     vsync = visible && vsync;
 #if defined(__ANDROID__)
