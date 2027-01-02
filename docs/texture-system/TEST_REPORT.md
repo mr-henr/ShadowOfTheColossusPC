@@ -307,3 +307,17 @@ Installed afterwards in the delivered folder: `libps2_runtime.a` rebuilt from `6
 launcher's link line. Launcher opened through `Jogar.cmd` and showed "Ready to play"; `--play` (the Play button itself was
 not clicked) reused the build without recompiling and ran the opening at 59 to 60 FPS after the first 5 s, with sound on.
 The user's settings were left as before. Previous files are in `jogar/reserva-2027-01-01`.
+
+## Slow F1 menu and co-op, 2027-01-01
+
+Reference PC, OpenGL, VSync on, fullscreen, preset Medium with the reference pack, opening with no input. F1 posted to
+the test window at 25 s and 50 s.
+
+| Build | Before the menu | Menu open, nothing changed | After closing |
+|---|---|---|---|
+| `6f9901b` | 57 to 61 FPS | 10 to 11 FPS | 60 FPS |
+| `307ff6a` | 58 to 60 FPS | 59 to 60 FPS | 59 to 60 FPS, VSync back |
+
+The owner's play test the same day stalled at 4 FPS for 8 s at 4 min 35 s. Its log shows co-op starting to host right
+before, which kept the overlay flag up: the same path as the menu. Co-op itself was not run again (hosting would open a
+network port and a firewall prompt). Not checked: Vulkan, another GPU or PC, Linux, Android, tearing by eye.

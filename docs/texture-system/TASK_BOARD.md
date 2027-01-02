@@ -13,6 +13,7 @@
 | Phase 4, coverage of the pack | Coverage thread | `codex/texture-pack-coverage`: `sotc_pcsx2_textures.h`, `findReplacement` in `sotc_native.cpp`, `tools/texture_coverage.py`, `tools/qa` | Done, integrated |
 | Phase 6, menu, quality limits and disk cache | Menu thread (Codex writes it, Claude reviews and tests) | `codex/texture-menu`: `texture_packs.*`, `host_menu.cpp`, `sotc_texture_stream.h`, `sotc_texture_mods.h`, `sotc_texture_cache.h`, pack selection in `sotc_native.cpp`, `discardTextures` in the renderers, `tools/desktop` | Done, integrated |
 | Crash with sound devices | Audio crash thread (Claude wrote it) | `claude/audio-device-crash`: `ps2xRuntime/CMakeLists.txt`, `tools/qa/audio_reroute.c` | Done, integrated |
+| Slow menu and co-op | Opening thread (Claude wrote it, Codex reviewed) | `claude/overlay-vsync-stall`: `ps2_runtime.cpp`, `desktop_video.cpp`, `desktop_frame_pacing.h` | Done |
 | Slow opening cinematic | Opening thread (Claude wrote it, Codex reviewed) | `claude/vsync-render-stall`: window loop in `ps2_runtime.cpp`, `desktop_input.cpp`, `achievements.*`, `tests/native/desktop_input.cpp` | Done |
 
 ## Waiting for GenissonEmilio's approval

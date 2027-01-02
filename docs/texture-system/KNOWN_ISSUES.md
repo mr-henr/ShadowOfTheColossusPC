@@ -30,7 +30,9 @@
   its ground search can make the game jump to `0x1e0fd0`, which is not code, thousands of times. Not seen without the tool.
 - **Held pictures (Windows):** the window no longer swaps an unchanged picture, because an Intel driver stalled the
   render thread through each repeat. Checked only with OpenGL on the reference PC. `SOTC_ANDROID_HOLD_REPEATS=0` brings
-  the repeats back. The same driver wait can still cost up to one refresh per new picture.
+  the repeats back. The same driver wait can still cost up to one refresh per new picture. While something is drawn
+  over the picture (F1 menu, co-op, messages) the window paces itself with VSync off, which could tear in a display
+  mode that bypasses the Windows compositor.
 - **Some hints say something else with the reference pack:** its author rewrote the sheets with the tutorial hints
   (`9481ab44c0c43f9f`, `ae922d4b9ab32f10`) and left several lines out, so those hints are blank or say another thing.
 - **Button prompts are not replaced:** the port draws its own in the game's text textures.
