@@ -307,3 +307,22 @@ Installed afterwards in the delivered folder: `libps2_runtime.a` rebuilt from `6
 launcher's link line. Launcher opened through `Jogar.cmd` and showed "Ready to play"; `--play` (the Play button itself was
 not clicked) reused the build without recompiling and ran the opening at 59 to 60 FPS after the first 5 s, with sound on.
 The user's settings were left as before. Previous files are in `jogar/reserva-2027-01-01`.
+
+## First session played by the owner, 2027-01-01
+
+Delivered folder, opened with `Jogar.cmd` and played for about 5 minutes with the game's own opening, on the reference PC.
+A read-only watcher followed the process, `last-game.log` and the saved settings.
+
+| Check | Result |
+| --- | --- |
+| Launch from `Jogar.cmd` to the game window | About 20 s; pack recognised; closed normally |
+| First 25 s | One 516 ms gap and dips to 40 FPS; the menu was being used and files were being read meanwhile |
+| First minute | 59.6 FPS on average |
+| Medium preset (owner's report and log) | Constant 60 FPS outside the menu, except for the stall below |
+| F1 menu open (owner's report) | Frame rate drops a lot |
+| Trying High and Ultra (render scale up to 4x) | 12 to 22 FPS while changing presets |
+| About 4min35 | About 8 s of 250 to 350 ms gaps, down to 4 FPS, until the Windows software pacing took over; then 60 FPS |
+| Picture and sound (owner) | Perfect |
+| PS4 controller over Bluetooth (owner) | Apparently not recognised by the game |
+
+Not checked: a fight, mouse and keyboard controls, a sound device switch during this session.
