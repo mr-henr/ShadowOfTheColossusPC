@@ -343,3 +343,18 @@ network port and a firewall prompt). Not checked: Vulkan, another GPU or PC, Lin
 
 Installed in the delivered folder from `95bc8d9` (previous files in `jogar/reserva-2027-01-01-abertura`); the same menu
 test on the installed `game.exe` kept 59 to 60 FPS with the menu open.
+
+## DualShock 4 over Bluetooth without buttons, 2027-01-01
+
+Owner's controller (054C:09CC), reference PC. GLFW listed it as `PS4 Controller` but no input arrived: it was sending HID
+report `0x11`. The launcher opens pads through sdl2-compat over SDL 3.4.22, where
+`SDL_JOYSTICK_ENHANCED_REPORTS` defaults to on.
+
+After turning the controller off and on (report `0x01`), its own `gamepad.py` was run for 3 s:
+
+| Launcher code | Report afterwards |
+| --- | --- |
+| With the hint set to `0` | `0x01` |
+| Before the change | `0x11` |
+
+Not checked: buttons in the game after the change (needs the owner), DualSense, USB, rumble in the game over Bluetooth.
