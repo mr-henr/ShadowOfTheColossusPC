@@ -103,8 +103,8 @@
       "choices": [
         { "label": "Low (0.5×)", "set": { "quality_preset": "0" } },
         { "label": "Original (1×)", "set": { "quality_preset": "1" } },
-        { "label": "Balanced (1.5×)", "set": { "quality_preset": "5" } },
-        { "label": "Enhanced (2.5×)", "set": { "quality_preset": "6" } },
+        { "label": "Medium (1.5×)", "set": { "quality_preset": "5" } },
+        { "label": "High (2.5×)", "set": { "quality_preset": "6" } },
         { "label": "Ultra (4×)", "set": { "quality_preset": "7" } },
         { "label": "Custom (F1 menu)", "set": { "quality_preset": "4" } }
       ]

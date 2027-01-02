@@ -211,6 +211,33 @@ namespace native_renderer
     // `levels` mip levels, each half the last, one after the other in `rgba`.
     void uploadTexture(uint64_t id, uint32_t width, uint32_t height, const uint8_t *rgba, uint32_t levels = 1);
 
+    enum class TextureFormat : uint8_t { Rgba8, Bc1, Bc2, Bc3, Bc7 };
+
+    constexpr uint64_t textureLevelBytes(TextureFormat format, uint32_t width, uint32_t height)
+    {
+        if (format == TextureFormat::Rgba8)
+            return uint64_t(width) * height * 4u;
+        return ((uint64_t(width) + 3) / 4) * ((uint64_t(height) + 3) / 4) * (format == TextureFormat::Bc1 ? 8u : 16u);
+    }
+
+    // Tightly packed mip levels, largest first. Sampled alpha uses 0x80 for opaque.
+    struct TextureImage
+    {
+        TextureFormat format = TextureFormat::Rgba8;
+        uint32_t width = 0, height = 0, levels = 1;
+        std::vector<uint8_t> bytes;
+        uint8_t baseAlphaMin = 0, baseAlphaMax = 255, alphaMin = 0, alphaMax = 255;
+    };
+
+    bool supportsTextureFormat(TextureFormat format);
+    // Game thread. An accepted image replaces the texture under the same id.
+    bool uploadTextureImage(uint64_t id, TextureImage &&image);
+    // Bytes held, bytes drawn lately, and the number of the reading: 0 when the renderer keeps no count.
+    struct TextureUse { uint64_t resident = 0, recent = 0, sample = 0; };
+    TextureUse textureUse();
+    void discardTextures(); // game thread, before beginFrame
+    void setTextureBudget(uint64_t bytes); // zero stops the count and the budget
+
     // Work off the game thread (tuning().asyncBuilds, Debug "Builds on a
     // worker"): `work` runs on a worker thread (it holds copies of what it
     // reads: no game memory, no renderer calls), `finish` on the game thread

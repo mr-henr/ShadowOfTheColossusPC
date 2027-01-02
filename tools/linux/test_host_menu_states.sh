@@ -7,7 +7,7 @@ g++ -std=c++20 -O1 -ffunction-sections -fdata-sections \
   -IPS2Recomp/ps2xRuntime/include -I"$kit/source/raylib" \
   tests/native/host_menu_states.cpp -Wl,--gc-sections -pthread \
   -o artifacts/state-menu-check/check
-timeout --kill-after=3s 15s artifacts/state-menu-check/check
+(cd artifacts/state-menu-check && timeout --kill-after=3s 15s ./check)
 g++ -std=c++20 -O1 -msse4.1 -ffunction-sections -fdata-sections \
   -DPS2_RUNTIME_LOGS=1 -DPS2X_ENABLE_IOP_RPC_TRACE=0 \
   -IPS2Recomp/ps2xRuntime/include -IPS2Recomp/ps2xIOP/include -I"$kit/source/raylib" \

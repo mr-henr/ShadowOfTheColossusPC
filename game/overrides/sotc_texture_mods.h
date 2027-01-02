@@ -7,12 +7,14 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -27,8 +29,8 @@
 namespace sotc_texture_mods
 {
     namespace fs = std::filesystem;
-    constexpr uint32_t MaxDimension = 4096;
-    constexpr uintmax_t MaxImageBytes = 64u * 1024u * 1024u;
+    constexpr uint32_t MaxDimension = 8192;
+    constexpr uintmax_t MaxImageBytes = 128u * 1024u * 1024u;
     inline constexpr uint64_t DumpBudget = 512u * 1024u * 1024u;
 
     struct Texture
@@ -50,12 +52,6 @@ namespace sotc_texture_mods
         const std::string_view utf8(value);
         return fs::path(std::u8string(utf8.begin(), utf8.end()));
 #endif
-    }
-
-    inline const fs::path &replacements()
-    {
-        static const fs::path path = directory("SOTC_TEXTURE_MOD_DIR");
-        return path;
     }
 
     inline const fs::path &dumps()
@@ -134,6 +130,29 @@ namespace sotc_texture_mods
         return false;
     }
 
+    inline void filterLevel(const uint8_t *source, uint32_t w, uint32_t h, uint8_t *target, uint32_t nextW, uint32_t nextH)
+    {
+        for (uint32_t y = 0; y < nextH; ++y)
+            for (uint32_t x = 0; x < nextW; ++x)
+            {
+                uint32_t rgba[4] = {};
+                uint32_t count = 0;
+                for (uint32_t sy = y * h / nextH; sy < (y + 1u) * h / nextH; ++sy)
+                    for (uint32_t sx = x * w / nextW; sx < (x + 1u) * w / nextW; ++sx)
+                    {
+                        const uint8_t *pixel = source + (size_t(sy) * w + sx) * 4u;
+                        for (uint32_t channel = 0; channel < 3; ++channel)
+                            rgba[channel] += uint32_t(pixel[channel]) * pixel[3];
+                        rgba[3] += pixel[3];
+                        ++count;
+                    }
+                for (uint32_t channel = 0; channel < 3; ++channel)
+                    target[channel] = rgba[3] ? static_cast<uint8_t>((rgba[channel] + rgba[3] / 2u) / rgba[3]) : 0;
+                target[3] = static_cast<uint8_t>((rgba[3] + count / 2u) / count);
+                target += 4;
+            }
+    }
+
     inline void appendMips(Texture &texture)
     {
         uint32_t w = texture.width, h = texture.height;
@@ -144,6 +163,14 @@ namespace sotc_texture_mods
             w = std::max(1u, w / 2u);
             h = std::max(1u, h / 2u);
         }
+        size_t bytes = texture.pixels.size();
+        for (uint32_t x = w, y = h; x > 1 || y > 1;)
+        {
+            x = std::max(1u, x / 2u);
+            y = std::max(1u, y / 2u);
+            bytes += size_t(x) * y * 4;
+        }
+        texture.pixels.reserve(bytes);
         while (w > 1 || h > 1)
         {
             const uint32_t nextW = std::max(1u, w / 2u), nextH = std::max(1u, h / 2u);
@@ -151,25 +178,7 @@ namespace sotc_texture_mods
             texture.pixels.resize(next + size_t(nextW) * nextH * 4u);
             const uint8_t *source = texture.pixels.data() + offset;
             uint8_t *target = texture.pixels.data() + next;
-            for (uint32_t y = 0; y < nextH; ++y)
-                for (uint32_t x = 0; x < nextW; ++x)
-                {
-                    uint32_t rgba[4] = {};
-                    uint32_t count = 0;
-                    for (uint32_t sy = y * h / nextH; sy < (y + 1u) * h / nextH; ++sy)
-                        for (uint32_t sx = x * w / nextW; sx < (x + 1u) * w / nextW; ++sx)
-                        {
-                            const uint8_t *pixel = source + (size_t(sy) * w + sx) * 4u;
-                            for (uint32_t channel = 0; channel < 3; ++channel)
-                                rgba[channel] += uint32_t(pixel[channel]) * pixel[3];
-                            rgba[3] += pixel[3];
-                            ++count;
-                        }
-                    for (uint32_t channel = 0; channel < 3; ++channel)
-                        target[channel] = rgba[3] ? static_cast<uint8_t>((rgba[channel] + rgba[3] / 2u) / rgba[3]) : 0;
-                    target[3] = static_cast<uint8_t>((rgba[3] + count / 2u) / count);
-                    target += 4;
-                }
+            filterLevel(source, w, h, target, nextW, nextH);
             offset = next;
             w = nextW;
             h = nextH;
@@ -233,44 +242,72 @@ namespace sotc_texture_mods
         }
     }
 
+    inline bool openDds(const fs::path &path, uint32_t originalWidth, uint32_t originalHeight,
+                        std::ifstream &stream, dds::Header &header)
+    {
+        std::error_code ec;
+        if (!fs::is_regular_file(path, ec))
+            return false;
+        const auto bytes = fs::file_size(path, ec);
+        if (ec || bytes < 128 || bytes > MaxImageBytes)
+            return false;
+        stream.open(path, std::ios::binary);
+        if (!dds::readHeader(stream, bytes, MaxDimension, header) ||
+            uint64_t(header.width) * originalHeight != uint64_t(header.height) * originalWidth)
+            return false;
+        return true;
+    }
+
+    inline void skipLevels(std::ifstream &stream, dds::Header &header, uint32_t count)
+    {
+        while (count--)
+        {
+            stream.seekg(dds::levelSize(header.width, header.height, header), std::ios::cur);
+            header.width = std::max(1u, header.width / 2);
+            header.height = std::max(1u, header.height / 2);
+            --header.levels;
+        }
+    }
+
+    inline bool decodeDds(std::ifstream &stream, const dds::Header &header, bool mipmaps, bool gsAlpha, Texture &result)
+    {
+        Texture decoded{header.width, header.height, mipmaps ? header.levels : 1u, {}};
+        uint32_t width = decoded.width, height = decoded.height;
+        size_t rgbaBytes = 0;
+        for (uint32_t level = 0; level < decoded.levels; ++level)
+            rgbaBytes += size_t(std::max(1u, width >> level)) * std::max(1u, height >> level) * 4u;
+        decoded.pixels.reserve(rgbaBytes);
+        std::vector<uint8_t> encoded;
+        for (uint32_t level = 0; level < decoded.levels; ++level)
+        {
+            encoded.resize(dds::levelSize(width, height, header));
+            if (!stream.read(reinterpret_cast<char *>(encoded.data()), encoded.size()))
+                return false;
+            const size_t offset = decoded.pixels.size();
+            decoded.pixels.resize(offset + size_t(width) * height * 4u);
+            if (!dds::decodeLevel(encoded.data(), header, width, height, decoded.pixels.data() + offset))
+                return false;
+            width = std::max(1u, width / 2u);
+            height = std::max(1u, height / 2u);
+        }
+        if (!gsAlpha)
+            normalizeAlpha(decoded);
+        result = std::move(decoded);
+        return true;
+    }
+
     inline bool loadDds(const fs::path &path, uint32_t originalWidth, uint32_t originalHeight,
                         bool mipmaps, Texture &result, bool gsAlpha = false)
     {
         try
         {
-            std::error_code ec;
-            if (!fs::is_regular_file(path, ec))
-                return false;
-            const auto bytes = fs::file_size(path, ec);
-            if (ec || bytes < 128 || bytes > MaxImageBytes)
-                return false;
-            std::ifstream stream(path, std::ios::binary);
+            std::ifstream stream;
             dds::Header header{};
-            if (!dds::readHeader(stream, bytes, MaxDimension, header) ||
-                uint64_t(header.width) * originalHeight != uint64_t(header.height) * originalWidth)
+            if (!openDds(path, originalWidth, originalHeight, stream, header))
                 return false;
-            Texture decoded{header.width, header.height, mipmaps ? header.levels : 1u, {}};
-            uint32_t width = decoded.width, height = decoded.height;
-            size_t rgbaBytes = 0;
-            const uint32_t finalLevels = mipmaps ? std::bit_width(std::max(width, height)) : 1u;
-            for (uint32_t level = 0; level < finalLevels; ++level)
-                rgbaBytes += size_t(std::max(1u, width >> level)) * std::max(1u, height >> level) * 4u;
-            decoded.pixels.reserve(rgbaBytes);
-            std::vector<uint8_t> encoded;
-            for (uint32_t level = 0; level < decoded.levels; ++level)
-            {
-                encoded.resize(dds::levelSize(width, height, header));
-                if (!stream.read(reinterpret_cast<char *>(encoded.data()), encoded.size()))
-                    return false;
-                const size_t offset = decoded.pixels.size();
-                decoded.pixels.resize(offset + size_t(width) * height * 4u);
-                if (!dds::decodeLevel(encoded.data(), header, width, height, decoded.pixels.data() + offset))
-                    return false;
-                width = std::max(1u, width / 2u);
-                height = std::max(1u, height / 2u);
-            }
-            if (!gsAlpha)
-                normalizeAlpha(decoded);
+            Texture decoded;
+            if (!decodeDds(stream, header, mipmaps, gsAlpha, decoded))
+                return false;
             if (mipmaps)
                 appendMips(decoded);
             result = std::move(decoded);
@@ -280,6 +317,242 @@ namespace sotc_texture_mods
         {
             return false;
         }
+    }
+
+    using native_renderer::TextureFormat;
+    using native_renderer::TextureImage;
+
+    struct Options
+    {
+        bool mipmaps = true;
+        uint32_t maxDimension = 0;
+        uint64_t room = UINT64_MAX;
+        std::function<bool(TextureFormat)> supports{};
+        uint32_t *dropped = nullptr;
+        bool *crowded = nullptr; // set when `room` alone kept a size out
+        bool *copied = nullptr; // all kept blocks came from the file
+        bool preload = false;
+    };
+
+    inline uint32_t half(uint32_t n) { return std::max(1u, n / 2); }
+
+    inline bool fit(TextureImage &image, uint32_t originalWidth, uint32_t originalHeight,
+                    const Options &options, uint32_t &skip)
+    {
+        uint64_t bytes = 0;
+        const uint32_t levels = std::bit_width(std::max(image.width, image.height));
+        for (uint32_t i = 0; i < levels; ++i)
+            bytes += textureLevelBytes(image.format, std::max(1u, image.width >> i), std::max(1u, image.height >> i));
+        for (skip = 0; skip < levels; ++skip)
+        {
+            if (skip && (image.width < originalWidth || image.height < originalHeight))
+                return false;
+            const auto base = textureLevelBytes(image.format, image.width, image.height);
+            if (!options.maxDimension || std::max(image.width, image.height) <= options.maxDimension)
+            {
+                if ((options.mipmaps ? bytes : base) <= options.room)
+                {
+                    image.levels = options.mipmaps ? levels - skip : 1;
+                    if (options.dropped)
+                        *options.dropped = skip;
+                    return true;
+                }
+                if (options.crowded)
+                    *options.crowded = true;
+            }
+            bytes -= base;
+            image.width = half(image.width);
+            image.height = half(image.height);
+        }
+        return false;
+    }
+
+    inline void rgbaBounds(TextureImage &image)
+    {
+        image.alphaMin = 255;
+        image.alphaMax = 0;
+        for (size_t i = 3; i < image.bytes.size(); i += 4)
+        {
+            image.alphaMin = std::min(image.alphaMin, image.bytes[i]);
+            image.alphaMax = std::max(image.alphaMax, image.bytes[i]);
+            if (i + 1 == size_t(image.width) * image.height * 4)
+            {
+                image.baseAlphaMin = image.alphaMin;
+                image.baseAlphaMax = image.alphaMax;
+            }
+        }
+    }
+
+    inline bool finishRgba(Texture &texture, uint32_t width, uint32_t height, const Options &options, TextureImage &out)
+    {
+        TextureImage image;
+        image.width = texture.width;
+        image.height = texture.height;
+        uint32_t skip;
+        if (!fit(image, width, height, options, skip))
+            return false;
+        size_t offset = 0;
+        while (skip--)
+        {
+            const auto w = half(texture.width), h = half(texture.height);
+            if (texture.levels > 1)
+            {
+                offset += size_t(texture.width) * texture.height * 4;
+                --texture.levels;
+            }
+            else
+            {
+                auto *base = texture.pixels.data() + offset;
+                filterLevel(base, texture.width, texture.height, base, w, h);
+            }
+            texture.width = w;
+            texture.height = h;
+        }
+        const size_t size = texture.levels == 1 ? size_t(texture.width) * texture.height * 4 : texture.pixels.size() - offset;
+        if (offset || size != texture.pixels.size())
+            texture.pixels = std::vector<uint8_t>(texture.pixels.begin() + offset, texture.pixels.begin() + offset + size);
+        if (options.mipmaps)
+            appendMips(texture);
+        image.bytes = std::move(texture.pixels);
+        rgbaBounds(image);
+        out = std::move(image);
+        return true;
+    }
+
+    inline bool loadBlocks(std::ifstream &stream, dds::Header header, TextureImage &image, uint32_t skip)
+    {
+        const uint32_t storedSkip = std::min(skip, header.levels - 1);
+        skipLevels(stream, header, storedSkip);
+        skip -= storedSkip;
+        auto w = header.width, h = header.height;
+        std::vector<uint8_t> pixels;
+        image.bytes.reserve(dds::encodedSize({image.width, image.height, image.levels, header.compression, false}));
+        image.alphaMin = 255;
+        image.alphaMax = 0;
+        // If the first kept mip is missing, start from the last level in the file.
+        if (skip)
+        {
+            std::vector<uint8_t> source(dds::levelSize(w, h, header));
+            pixels.resize(size_t(w) * h * 4);
+            if (!stream.read(reinterpret_cast<char *>(source.data()), source.size()) ||
+                !dds::decodeLevel(source.data(), header, w, h, pixels.data(), &image) ||
+                (image.format == TextureFormat::Bc1 && image.alphaMin == 0))
+                return false;
+            image.alphaMin = 255;
+            image.alphaMax = 0;
+            header.levels = 0;
+            while (skip--)
+            {
+                filterLevel(pixels.data(), w, h, pixels.data(), half(w), half(h));
+                w = half(w);
+                h = half(h);
+            }
+        }
+        for (uint32_t i = 0; i < image.levels; ++i)
+        {
+            const size_t size = dds::levelSize(w, h, header);
+            const size_t offset = image.bytes.size();
+            image.bytes.resize(offset + size);
+            auto *block = image.bytes.data() + offset;
+            uint8_t *decoded = nullptr;
+            if (i < header.levels)
+            {
+                if (!stream.read(reinterpret_cast<char *>(block), size))
+                    return false;
+                if (i + 1 == header.levels && i + 1 < image.levels)
+                {
+                    pixels.resize(size_t(w) * h * 4);
+                    decoded = pixels.data();
+                }
+            }
+            else
+                dds::encodeLevel(pixels.data(), header, w, h, block);
+
+            if (!dds::decodeLevel(block, header, w, h, decoded, &image))
+                return false;
+            if (image.format == TextureFormat::Bc1 && image.alphaMin == 0 && header.levels < image.levels)
+                return false;
+            if (!i)
+            {
+                image.baseAlphaMin = image.alphaMin;
+                image.baseAlphaMax = image.alphaMax;
+            }
+            if (!pixels.empty() && i + 1 < image.levels)
+                filterLevel(pixels.data(), w, h, pixels.data(), half(w), half(h));
+            w = half(w);
+            h = half(h);
+        }
+        return true;
+    }
+
+    inline bool loadImage(const fs::path &path, uint32_t width, uint32_t height, bool gsAlpha,
+                          const Options &options, TextureImage &out)
+    {
+        if (options.copied)
+            *options.copied = false;
+        Texture texture;
+        auto ext = path.extension().string();
+        for (char &c : ext)
+            if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+        if (ext == ".dds")
+        {
+            std::ifstream stream;
+            dds::Header header{};
+            if (!openDds(path, width, height, stream, header))
+                return false;
+            TextureImage image;
+            image.width = header.width;
+            image.height = header.height;
+            const auto dataStart = stream.tellg();
+            const auto format = dds::format(header.compression);
+            uint32_t skip;
+            if (gsAlpha && !header.opaque && options.supports && options.supports(format))
+            {
+                image.format = format;
+                if (!fit(image, width, height, options, skip))
+                    return false;
+                const bool copied = header.levels >= skip + image.levels;
+                if (copied && options.preload)
+                    return false; // no work to cache
+                if ((copied || format == TextureFormat::Bc1 || format == TextureFormat::Bc3) &&
+                    loadBlocks(stream, header, image, skip))
+                {
+                    if (options.copied)
+                        *options.copied = copied;
+                    out = std::move(image);
+                    return true;
+                }
+                image = TextureImage{};
+                image.width = header.width;
+                image.height = header.height;
+            }
+            stream.clear();
+            stream.seekg(dataStart);
+            if (!fit(image, width, height, options, skip))
+                return false;
+            const uint32_t storedSkip = std::min(skip, header.levels - 1);
+            skipLevels(stream, header, storedSkip);
+            if (!decodeDds(stream, header, options.mipmaps, gsAlpha, texture))
+                return false;
+            Options remaining = options;
+            remaining.dropped = nullptr;
+            return finishRgba(texture, width, height, remaining, out);
+        }
+        return load(path, width, height, false, texture, gsAlpha) && finishRgba(texture, width, height, options, out);
+    }
+
+    struct Entry
+    {
+        fs::path path;
+        uint32_t x, y, width, height;
+        bool gsAlpha;
+        fs::path fallback{};
+    };
+
+    inline bool loadEntry(const Entry &entry, const Options &options, TextureImage &image)
+    {
+        return loadImage(entry.path, entry.width, entry.height, entry.gsAlpha, options, image) ||
+               (!entry.fallback.empty() && loadImage(entry.fallback, entry.width, entry.height, entry.gsAlpha, options, image));
     }
 
     struct ReplacementPaths
@@ -406,43 +679,95 @@ namespace sotc_texture_mods
         return rootEnd == canonicalRoot.end() && filePart != file.end() ? file : fs::path{};
     }
 
-    inline bool loadReplacement(const fs::path &folder, uint64_t key, uint32_t width,
-                                uint32_t height, bool mipmaps, Texture &result)
+    inline std::vector<Entry> nativeEntries(const fs::path &folder, uint64_t key, uint32_t width, uint32_t height,
+                                            const ReplacementMap *map, bool gsAlpha = false)
     {
-        if (folder.empty())
-            return false;
-        static const auto mapPath = directory("SOTC_TEXTURE_MOD_MAP");
-        bool png;
-        if (mapPath.empty())
+        ReplacementPaths paths;
+        if (!map)
         {
-            png = load(texturePath(folder, key), width, height, mipmaps, result);
-            if (!png && !loadDds(texturePath(folder, key, "dds"), width, height, mipmaps, result))
-                return false;
+            std::error_code ec;
+            paths.png = texturePath(folder, key);
+            paths.dds = texturePath(folder, key, "dds");
+            if (!fs::is_regular_file(paths.png, ec)) paths.png.clear();
+            if (!fs::is_regular_file(paths.dds, ec)) paths.dds.clear();
         }
         else
         {
-            static const auto map = readReplacementMap(mapPath);
-            if (!map)
-                return false;
             const auto match = map->find(key);
             if (match == map->end())
-                return false;
-            static const bool gsAlpha = directory("SOTC_TEXTURE_MOD_ALPHA") == "gs";
-            const auto pngPath = mappedImage(folder, match->second.png);
-            png = !pngPath.empty() && load(pngPath, width, height, mipmaps, result, gsAlpha);
-            if (!png)
+                return {};
+            paths.png = mappedImage(folder, match->second.png);
+            paths.dds = mappedImage(folder, match->second.dds);
+        }
+        if (paths.png.empty())
+            std::swap(paths.png, paths.dds);
+        if (paths.png.empty())
+            return {};
+        return {{paths.png, 0, 0, width, height, gsAlpha, paths.dds}};
+    }
+
+    inline void paste(Texture &atlas, uint32_t left, uint32_t top, uint32_t width, uint32_t height,
+                      const uint8_t *pixels, uint32_t w, uint32_t h)
+    {
+        for (uint32_t y = 0; y < height; ++y)
+        {
+            const float v = std::clamp((y + 0.5f) * h / height - 0.5f, 0.f, float(h - 1));
+            const auto row = uint32_t(v);
+            for (uint32_t x = 0; x < width; ++x)
             {
-                const auto ddsPath = mappedImage(folder, match->second.dds);
-                if (ddsPath.empty() || !loadDds(ddsPath, width, height, mipmaps, result, gsAlpha))
-                    return false;
+                const float u = std::clamp((x + 0.5f) * w / width - 0.5f, 0.f, float(w - 1));
+                const auto col = uint32_t(u);
+                auto *dst = atlas.pixels.data() + 4 * (size_t(top + y) * atlas.width + left + x);
+                for (unsigned c = 0; c < 4; ++c)
+                {
+                    const auto sample = [&](uint32_t r) {
+                        const auto *line = pixels + 4 * size_t(r) * w + c;
+                        return std::lerp(float(line[4 * col]), float(line[4 * std::min(col + 1, w - 1)]), u - col);
+                    };
+                    dst[c] = uint8_t(std::lerp(sample(row), sample(std::min(row + 1, h - 1)), v - row) + 0.5f);
+                }
             }
         }
-        static std::once_flag pngDecoded, ddsDecoded;
-        std::call_once(png ? pngDecoded : ddsDecoded, [key, png] {
-            std::fprintf(stderr, "[sotc:textures] decoded replacement %016llx.%s\n",
-                         static_cast<unsigned long long>(key), png ? "png" : "dds");
-        });
-        return true;
+    }
+
+    inline bool compose(const Texture &original, const std::vector<Entry> &entries, const Options &options, TextureImage &out)
+    {
+        std::vector<std::pair<const Entry *, TextureImage>> parts;
+        uint32_t scale = 1;
+        for (const auto &entry : entries)
+        {
+            if (!entry.width || !entry.height || uint64_t(entry.x) + entry.width > original.width ||
+                uint64_t(entry.y) + entry.height > original.height)
+                continue;
+            TextureImage part;
+            if (!loadEntry(entry, Options{false}, part))
+                continue;
+            scale = std::max(scale, part.width / entry.width);
+            parts.emplace_back(&entry, std::move(part));
+        }
+        if (parts.empty())
+            return false;
+        TextureImage target;
+        target.width = original.width * scale;
+        target.height = original.height * scale;
+        uint32_t skip;
+        if (!fit(target, original.width, original.height, options, skip) ||
+            std::max(target.width, target.height) > MaxDimension)
+            return false;
+        Texture atlas{target.width, target.height, 1, {}};
+        atlas.pixels.resize(size_t(atlas.width) * atlas.height * 4);
+        paste(atlas, 0, 0, atlas.width, atlas.height, original.pixels.data(), original.width, original.height);
+        for (auto &[entry, part] : parts)
+        {
+            const auto left = entry->x * scale >> skip, top = entry->y * scale >> skip;
+            const auto right = (entry->x + entry->width) * scale >> skip;
+            const auto bottom = (entry->y + entry->height) * scale >> skip;
+            paste(atlas, left, top, right - left, bottom - top, part.bytes.data(), part.width, part.height);
+            part = TextureImage{};
+        }
+        Options remaining = options;
+        remaining.dropped = nullptr;
+        return finishRgba(atlas, original.width, original.height, remaining, out);
     }
 
     inline void dump(const fs::path &folder, uint64_t key, uint32_t width, uint32_t height, const uint8_t *pixels)

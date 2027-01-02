@@ -120,7 +120,7 @@ lists, and the OpenGL-only heat haze / water sources, redraw for copies,
 GPU skinning and render thread; then the 32 display-list layers.
 
 `PS2X_TUNING_PANEL=1` opens the F10 panel at start (`PS2X_SETTINGS_OPEN=<tab>` the
-player menu). `SOTC_QUALITY_CYCLE=N` (development) steps through the presets and single
+player menu, where 2 is Textures on the desktop). `SOTC_QUALITY_CYCLE=N` (development) steps through the presets and single
 quality options every N frames, logging `[quality]` lines, to compare them
 on one scene. On the Vita, `ux0:data/celosia/env.txt` holds `NAME=value`
 lines (the Vita has no environment).

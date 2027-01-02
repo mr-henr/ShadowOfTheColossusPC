@@ -13,6 +13,23 @@
 
 namespace native_renderer::detail
 {
+    inline bool validTextureImage(const TextureImage &image, uint32_t limit)
+    {
+        uint32_t w = image.width, h = image.height;
+        if (!w || !h || w > limit || h > limit || !image.levels)
+            return false;
+        uint64_t bytes = 0;
+        for (uint32_t level = 0; level < image.levels; ++level)
+        {
+            bytes += textureLevelBytes(image.format, w, h);
+            if (w == 1 && h == 1 && level + 1 < image.levels)
+                return false;
+            w = w > 1 ? w / 2 : 1;
+            h = h > 1 ? h / 2 : 1;
+        }
+        return bytes == image.bytes.size();
+    }
+
     // Backend::presentationArrival of the backend in use.
     uint64_t presentationArrival();
     // The Vulkan backend draws into its own window.
@@ -137,6 +154,17 @@ namespace native_renderer::detail
         // Rewrite a current recording frame's palette; no GPU skinning by default.
         virtual void rewriteFramePalette(uint32_t, const float *, uint32_t) {}
         virtual bool hasTexture(uint64_t id) = 0;
+        virtual bool supportsTextureFormat(TextureFormat) { return false; }
+        virtual bool uploadTextureImage(uint64_t id, TextureImage &&image)
+        {
+            if (image.format != TextureFormat::Rgba8 || !validTextureImage(image, UINT32_MAX))
+                return false;
+            uploadTexture(id, image.width, image.height, image.bytes.data(), image.levels);
+            return true;
+        }
+        virtual TextureUse textureUse() { return {}; }
+        virtual void discardTextures() {}
+        virtual void setTextureBudget(uint64_t) {}
         virtual void uploadTexture(uint64_t id, uint32_t width, uint32_t height, const uint8_t *rgba, uint32_t levels) = 0;
         virtual void beginFrame() = 0;
         virtual void draw(uint64_t mesh, const float clip[16], const DrawState &state, float nearClip = kDefaultNearClip) = 0;

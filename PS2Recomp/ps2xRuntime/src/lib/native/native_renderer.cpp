@@ -345,9 +345,9 @@ namespace native_renderer
         std::vector<TuningItem> v = {
             {"quality_preset", "Graphics preset", "Predefinição gráfica",
 #ifdef PS2X_DESKTOP_VIDEO
-             "Original: PS2 render resolution. Balanced: 1.5x, FXAA and 4x anisotropic filtering. Enhanced: 2.5x, 8x filtering, finer models "
+             "Original: PS2 render resolution. Medium: 1.5x, FXAA and 4x anisotropic filtering. High: 2.5x, 8x filtering, finer models "
              "and sharper water. Ultra: 4x, 16x filtering, finest models and the largest water buffers.",
-             "Original: resolução interna do PS2. Equilibrado: 1,5x, FXAA e filtro anisotrópico 4x. Aprimorado: 2,5x, filtro 8x, modelos "
+             "Original: resolução interna do PS2. Médio: 1,5x, FXAA e filtro anisotrópico 4x. Alto: 2,5x, filtro 8x, modelos "
              "mais detalhados e água mais definida. Ultra: 4x, filtro 16x, detalhe máximo e os maiores buffers de água.",
 #else
              "Sets resolution, anti-aliasing, texture filtering, model detail and effect detail at once. Low: half resolution (faster). "
@@ -583,8 +583,8 @@ namespace native_renderer
             {4.0f, 2.0f, 6.0f, 2.0f, kLastPreset == kPresetCustom ? 1.0f : 0.0f}, // Legacy Ultra
 #ifdef PS2X_DESKTOP_VIDEO
             {}, // The Custom ID is persisted in existing settings.
-            {1.5f, 0.0f, 4.0f, 0.0f, 0.0f, true}, // Balanced
-            {2.5f, 0.0f, 5.0f, 1.0f, 1.0f, true}, // Enhanced
+            {1.5f, 0.0f, 4.0f, 0.0f, 0.0f, true}, // Medium on screen
+            {2.5f, 0.0f, 5.0f, 1.0f, 1.0f, true}, // High on screen
             {4.0f, 0.0f, 6.0f, 2.0f, 2.0f, true}, // Desktop Ultra
 #endif
         };
@@ -598,8 +598,8 @@ namespace native_renderer
         Choices choicesOf(const TuningItem &item)
         {
 #ifdef PS2X_DESKTOP_VIDEO
-            static const char *presetEn[] = {"Low", "Original", "High (legacy)", "Ultra (legacy)", "Custom", "Balanced", "Enhanced", "Ultra"};
-            static const char *presetPt[] = {"Baixo", "Original", "Alto (legado)", "Ultra (legado)", "Personalizado", "Equilibrado", "Aprimorado", "Ultra"};
+            static const char *presetEn[] = {"Low", "Original", "High (legacy)", "Ultra (legacy)", "Custom", "Medium", "High", "Ultra"};
+            static const char *presetPt[] = {"Baixo", "Original", "Alto (legado)", "Ultra (legado)", "Personalizado", "Médio", "Alto", "Ultra"};
 #else
             static const char *presetEn[] = {"Low", "Medium", "High", "Ultra", "Custom"};
             static const char *presetPt[] = {"Baixo", "Médio", "Alto", "Ultra", "Personalizado"};
@@ -794,6 +794,23 @@ namespace
         bool hasMesh(uint64_t id) override { return a->hasMesh(id) && b->hasMesh(id); }
         void uploadMesh(uint64_t id, const native_renderer::Vertex *v, uint32_t n, bool f) override { a->uploadMesh(id, v, n, f), b->uploadMesh(id, v, n, f); }
         bool hasTexture(uint64_t id) override { return a->hasTexture(id) && b->hasTexture(id); }
+        bool supportsTextureFormat(native_renderer::TextureFormat format) override
+        {
+            return a->supportsTextureFormat(format) && b->supportsTextureFormat(format);
+        }
+        bool uploadTextureImage(uint64_t id, native_renderer::TextureImage &&image) override
+        {
+            if (!supportsTextureFormat(image.format))
+                return false;
+            auto copy = image;
+            if (!a->uploadTextureImage(id, std::move(image)))
+                return false;
+            b->uploadTextureImage(id, std::move(copy));
+            return true;
+        }
+        native_renderer::TextureUse textureUse() override { return a->textureUse(); }
+        void discardTextures() override { a->discardTextures(), b->discardTextures(); }
+        void setTextureBudget(uint64_t bytes) override { a->setTextureBudget(bytes), b->setTextureBudget(bytes); }
         void uploadTexture(uint64_t id, uint32_t w, uint32_t h, const uint8_t *p, uint32_t l) override { a->uploadTexture(id, w, h, p, l), b->uploadTexture(id, w, h, p, l); }
         void beginFrame() override { a->beginFrame(), b->beginFrame(); }
         void draw(uint64_t m, const float c[16], const native_renderer::DrawState &s, float nearClip) override
@@ -1331,6 +1348,56 @@ namespace native_renderer
         ++c.texUploads;
         c.texBytes += static_cast<uint64_t>(width) * height * 4u;
     }
+    bool supportsTextureFormat(TextureFormat format)
+    {
+        return format == TextureFormat::Rgba8 || (backend() && g_backend->supportsTextureFormat(format));
+    }
+
+    bool uploadTextureImage(uint64_t id, TextureImage &&image)
+    {
+        if (!backend())
+            return false;
+        const uint64_t bytes = image.bytes.size();
+        const bool timed = tuning().frameLog;
+        const uint64_t start = timed ? nowUs() : 0;
+        if (!g_backend->uploadTextureImage(id, std::move(image)))
+            return false;
+        if (g_uploads.on)
+        {
+            ++g_uploads.textures;
+            g_uploads.textureBytes += bytes;
+        }
+        if (timed)
+        {
+            FrameCounters &c = frameCounters();
+            c.texUs += nowUs() - start;
+            ++c.texUploads;
+            c.texBytes += bytes;
+        }
+        return true;
+    }
+
+    TextureUse textureUse() { return backend() ? g_backend->textureUse() : TextureUse{}; }
+
+    void discardTextures()
+    {
+        // Pending builds also answer hasTexture and can queue uploads in finish.
+        while (g_asyncBuilds && !g_asyncBuilds->pending.empty())
+        {
+            g_asyncBuilds->takeUp();
+            if (!g_asyncBuilds->pending.empty())
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (backend())
+            g_backend->discardTextures();
+    }
+
+    void setTextureBudget(uint64_t bytes)
+    {
+        if (backend())
+            g_backend->setTextureBudget(bytes);
+    }
+
     // requestDrawDump: 1 waiting for a frame start, 2 recording that frame.
     int g_dumpState = 0;
     std::string g_dumpPath;

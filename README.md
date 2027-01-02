@@ -284,9 +284,10 @@ proportions of the HUD and menus. Pre-rendered movies keep their original framin
 **Original 4:3**, **Stretch**, and **Pixels** remain available. Press **F11** to
 toggle fullscreen and use **F1 → Display and sound** to change the aspect ratio during play.
 
-Under **Graphics → Graphics profile**, choose **Original**, **Balanced**,
-**Enhanced**, or **Ultra**. Profiles adjust internal resolution, FXAA, texture
-filtering, and the level of model and water detail. Use **F1 → Graphics quality** to
+Under **Graphics → Graphics profile**, choose **Low**, **Original**,
+**Medium**, **High**, or **Ultra**. Profiles adjust internal resolution, FXAA, texture
+filtering, the level of model and water detail, and the largest size of a texture
+pack's images. Changing one of these options makes the profile **Custom**. Use **F1 → Graphics quality** to
 change these options during play. [Graphics profile table](docs/SHADERS.md#perfis-gráficos)
 
 Set the window size and **FSR 1** in **Graphics** or **F1 → Display and sound**. Use
@@ -318,11 +319,27 @@ settings. ReShade `.fx` and RetroArch `.slangp` presets lack direct compatibilit
 
 ## Texture mods
 
-Open **Textures → Select folder…** in the desktop launcher with the USA edition
-(SCUS-97472). The native renderer supports packs on Linux and Windows with OpenGL
-or Vulkan. PAL and the GS compatibility renderer use the original textures.
-Changes take effect at the next launch. **Disable pack** keeps the stored pack
-and restores the original textures.
+On Linux and Windows, use the USA edition (SCUS-97472) with the native OpenGL
+or Vulkan renderer. PAL and the GS compatibility renderer use the original textures.
+
+1. In the launcher, open **Textures → Open packs folder**. Put each extracted
+   pack in its own folder under `textures/packs` in the data directory. You can
+   also use **Install ZIP…** to extract and select a pack or **Select folder…**
+   to use a folder elsewhere.
+2. Choose a pack in **Textures** or switch between installed packs while playing
+   in **F1 → Textures**. Choose **Original** to turn replacements off. PCSX2
+   packs work directly, without PCSX2, texture dumps or a map.
+
+**Maximum texture quality** limits the longest side independently of render
+resolution. **Automatic** follows the render resolution. You can also choose
+the original texture size, 512, 1K, 2K, 4K or the full pack size. Smaller
+textures are never enlarged.
+
+Under **Advanced**, set a memory limit or leave it on **Automatic**. Background
+loading shows the original texture until its replacement is ready. Preloading
+prepares files in the disk cache when idle. The cache lives in `textures/cache`
+in the data directory. Its default limit is 2 GB. Choose 1, 2, 4, 8 or 16 GB,
+turn it off or use **Clear cache** to remove cached textures.
 
 On Android, the launcher can import a native-ID folder or a mapped USA pack.
 Follow the [Android texture pack instructions](PS2Recomp/android/README.md#texture-packs).
@@ -337,13 +354,13 @@ Follow the [Android texture pack instructions](PS2Recomp/android/README.md#textu
   extracted pack and select that folder. You can enable the pack without dumping
   textures. Keep the same folder layout relative to the map.
 
-  To create a map, disable texture replacements in PCSX2 and dump the original
+  To create a map for Android, disable texture replacements in PCSX2 and dump the original
   textures from the USA disc. Enable texture export in the port and visit the same
-  areas in both builds. Select the extracted pack and, when asked, choose the
-  PCSX2 `dumps` directory. The importer compares dimensions
+  areas in both builds. Select the extracted pack, click **Pair with PCSX2 dumps…**
+  and choose the PCSX2 `dumps` directory. The importer compares dimensions
   and exact RGBA pixels after converting GS alpha to the port’s export range. It
   counts mapped, unmatched, ambiguous and skipped textures. Visit more areas and
-  select the pack again to expand coverage. Ambiguous matches, cropped regions
+  repeat the pairing to expand coverage. Ambiguous matches, cropped regions
   without an exact full-image match and standalone mip files are skipped.
   After mapping, choose **Export map…** in **Textures** to save a
   `texture-map.json` for other players using the same pack. The map holds the
@@ -367,8 +384,8 @@ Follow the [Android texture pack instructions](PS2Recomp/android/README.md#textu
 ```
 
 The launcher caches the imported mapping locally and keeps the images in their
-original pack folder. Images must retain the aspect ratio and fit within 4096 px
-per dimension and 64 MiB per file. DDS support covers 2D BC1 (DXT1), BC2 (DXT3),
+original pack folder. Images must retain the aspect ratio and fit within 8192 px
+per dimension and 128 MiB per file. DDS support covers 2D BC1 (DXT1), BC2 (DXT3),
 BC3 (DXT5) and BC7 (DX10), including supplied mip levels. The renderer generates
 missing mip levels when enabled. For the same ID it tries PNG first, then DDS,
 and uses the original texture if neither replacement loads.

@@ -24,6 +24,8 @@
 #include "sotc_shadow_volume.h"
 #include "sotc_button_prompts.h"
 #include "sotc_texture_mods.h"
+#include "sotc_pcsx2_textures.h"
+#include "sotc_texture_cache.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/desktop_input.h"
@@ -60,6 +62,7 @@
 #include <unordered_set>
 #include <utility>
 #include <vector>
+#include "sotc_texture_stream.h"
 
 bool captureSotcSystemState(std::vector<uint8_t> &,std::string &);
 bool validateSotcSystemState(const std::vector<uint8_t> &,std::string &);
@@ -614,6 +617,20 @@ namespace sotc_native
         return key;
     }
 
+    uint32_t ramSpan(uint32_t address, uint32_t size)
+    {
+        // Accept only main RAM and its EE direct/uncached aliases. The
+        // normal word() mask alone would turn corrupt/IO pointers into
+        // unrelated RAM, and a CLUT must fit without crossing RAM's end.
+        if (address >= 0x20000000u && address < 0x40000000u)
+            address &= 0x1FFFFFFu;
+        else if (address >= 0x80000000u && address < 0xC0000000u)
+            address &= 0x1FFFFFFFu;
+        if (!address || (address & 3u) || size > 0x2000000u || address > 0x2000000u - size)
+            return 0;
+        return address;
+    }
+
     // texTransResolve (0x10a7fe8..0x10a7ff8) uploads the active CLUT at
     // *(NTO2 + 0xc) + 0xc, not the immutable palette at NTO2 + *(+0x18).
     // texScaleClutAlpha writes a base copy at work+0x40; texClutScrollOne
@@ -622,19 +639,6 @@ namespace sotc_native
     // fallback before the texture work has been initialized.
     uint32_t textureClut(uint32_t header, uint32_t bytes)
     {
-        const auto ramSpan = [](uint32_t address, uint32_t size) -> uint32_t
-        {
-            // Accept only main RAM and its EE direct/uncached aliases. The
-            // normal word() mask alone would turn corrupt/IO pointers into
-            // unrelated RAM, and a CLUT must fit without crossing RAM's end.
-            if (address >= 0x20000000u && address < 0x40000000u)
-                address &= 0x1FFFFFFu;
-            else if (address >= 0x80000000u && address < 0xC0000000u)
-                address &= 0x1FFFFFFFu;
-            if (!address || (address & 3u) || size > 0x2000000u || address > 0x2000000u - size)
-                return 0;
-            return address;
-        };
         header = ramSpan(header, 0x20u);
         if (!header)
             return 0;
@@ -652,12 +656,15 @@ namespace sotc_native
     // thread): its format, the palette (CSM1 order undone), and the bytes of
     // every level from the pixels' address on (and what a level's swizzled
     // read reaches past them).
+    namespace pcsx2 = sotc_pcsx2_textures;
+
     struct TexSource
     {
         uint32_t header = 0, psm = 0, width = 0, height = 0, levels = 1;
         uint8_t swizzleBits = 0;
         uint32_t palette[256] = {};
         std::vector<uint8_t> pixels;
+        std::optional<pcsx2::Animation> animation;
     };
 
     // GS memory as an 8-bit / 4-bit texture reads it after a PSMCT32 upload
@@ -729,11 +736,25 @@ namespace sotc_native
                 const uint32_t from = entries == 256u ? ((i & ~0x18u) | ((i & 8u) << 1) | ((i & 16u) >> 1)) : i;
                 src.palette[i] = word(clut + from * 4u);
             }
+            // See decomp_texanim.cpp: the state is at +0x0c, the parameters start at +0x20.
+            const uint32_t record = entries == 16u ? ramSpan(header, 0x74u) : 0u;
+            const uint32_t state = record ? ramSpan(word(record + 0xCu), 0x44u) : 0u;
+            const uint32_t source = state ? ramSpan(word(state + 0x40u), 64u) : 0u;
+            if (source && word(record + 0x6Cu))
+            {
+                pcsx2::Animation a{{}, word(record + 0x60u), word(record + 0x64u), word(record + 0x68u),
+                                   static_cast<int32_t>(word(record + 0x6Cu)), word(record + 0x70u) != 0u};
+                if (a.lo > a.hi)
+                    std::swap(a.lo, a.hi);
+                for (uint32_t i = 0; i < 16u; ++i)
+                    a.source[i] = word(source + i * 4u);
+                src.animation = a;
+            }
         }
         size_t at = 0, reach = 0;
         for (uint32_t level = 0, w = src.width, h = src.height; level < src.levels && w >= 1u && h >= 1u; ++level, w /= 2u, h /= 2u)
         {
-            const size_t bytes = src.psm == 0x00u ? static_cast<size_t>(w) * h * 4u : (src.psm == 0x13u ? static_cast<size_t>(w) * h : static_cast<size_t>(w) * h / 2u);
+            const size_t bytes = src.psm == 0x00u ? static_cast<size_t>(w) * h * 4u : (src.psm == 0x13u ? static_cast<size_t>(w) * h : (static_cast<size_t>(w) * h + 1u) / 2u);
             size_t read = bytes;
             if (src.psm != 0x00u && ((src.swizzleBits >> level) & 1u))
                 read = static_cast<size_t>(std::max(w / 2u, 1u)) * std::max(src.psm == 0x13u ? h / 2u : h / 4u, 1u) * 4u;
@@ -876,6 +897,71 @@ namespace sotc_native
         return true;
     }
 
+
+    // Level 0 as the GS reads it: one byte a texel for the indexed formats, RGBA otherwise.
+    std::vector<uint8_t> levelTexels(const TexSource &src)
+    {
+        if (src.pixels.empty() || !src.psm)
+            return src.pixels;
+        TexSource indexed = src;
+        indexed.levels = 1;
+        for (uint32_t i = 0; i < 256; ++i)
+            indexed.palette[i] = i;
+        std::vector<uint8_t> pixels;
+        uint32_t levels;
+        if (!decodeTexture(indexed, pixels, levels))
+            return {};
+        for (size_t i = 0; i < pixels.size() / 4; ++i)
+            pixels[i] = pixels[i * 4];
+        return pixels;
+    }
+
+    std::optional<pcsx2::Key> pcsx2Key(const TexSource &src)
+    {
+        const auto texels = levelTexels(src);
+        if (texels.empty())
+            return std::nullopt;
+        return pcsx2::makeKey(src.psm, src.width, src.height, texels.data(), src.palette);
+    }
+
+    void logTextureKey(const std::filesystem::path &path, uint64_t generation, uint64_t nativeKey, pcsx2::Key id,
+                       const TexSource &src, const char *result, const std::filesystem::path &file)
+    {
+        static std::mutex mutex;
+        std::lock_guard lock(mutex);
+        // Another pack, or more memory, can change the result.
+        static std::set<std::tuple<uint64_t, std::string, std::string>> seen;
+        static std::ofstream log(path, std::ios::app | std::ios::ate);
+        if (!log || !seen.emplace(generation, pcsx2::formatName(id), result).second)
+            return;
+        if (log.tellp() == 0)
+            log << "native_key,pcsx2_name,width,height,psm,levels,result,file,palette\n";
+        char hex[17];
+        std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(nativeKey));
+        log << hex << ',' << pcsx2::formatName(id) << ',' << src.width << ',' << src.height << ','
+            << src.psm << ',' << src.levels << ',' << result << ',';
+        const auto name = file.generic_u8string();
+        const bool quote = name.find_first_of(u8",\"\r\n") != name.npos;
+        if (quote)
+            log.put('"');
+        for (char8_t c : name)
+        {
+            if (c == '"')
+                log.put('"');
+            log.put(static_cast<char>(c));
+        }
+        if (quote)
+            log.put('"');
+        log.put(',');
+        if (src.psm == 0x14)
+            for (unsigned i = 0; i < 16; ++i)
+            {
+                std::snprintf(hex, sizeof(hex), "%08x", src.palette[i]);
+                log << (i ? " " : "") << hex;
+            }
+        log << std::endl;
+    }
+
     constexpr uint64_t kIntroHorizonTexture = 0x070b7c1a38d90d75ull;
     constexpr uint64_t kIntroCreditAtlas = 0x06073ad517c34abdull;
     // Separate from the content hashes used by decodedTexture.
@@ -930,6 +1016,7 @@ namespace sotc_native
     {
         // Keep the full texture's scale for replacements, which may be larger
         // than the guest atlas. The renderer can then repeat the cropped region.
+        width = std::min(width, texture.width);
         const uint32_t levels = std::bit_width(std::max(width, texture.height));
         texture.levels = std::min(texture.levels, levels);
         size_t src = 0, dst = 0;
@@ -947,6 +1034,418 @@ namespace sotc_native
         }
         texture.pixels.resize(dst);
         texture.width = width;
+    }
+
+    namespace mods = sotc_texture_mods;
+    using sotc_texture_stream::stream;
+
+    // Keep the CSV writer and its static lifetime on the game thread.
+    struct KeyLog
+    {
+        uint64_t generation;
+        uint64_t key;
+        pcsx2::Key id;
+        std::shared_ptr<const TexSource> src;
+        const char *result;
+        std::filesystem::path file;
+    };
+    std::mutex g_keyLogMutex;
+    std::vector<KeyLog> g_keyLog;
+    bool g_creditReplacement = false;
+
+    const std::filesystem::path &keyLogPath()
+    {
+        static const auto path = mods::directory("SOTC_TEXTURE_KEY_LOG");
+        return path;
+    }
+
+    struct ActivePack
+    {
+        std::filesystem::path folder, mapPath;
+        bool gsAlpha, originalSize, mipmaps;
+        uint32_t maxSize;
+        unsigned formats;
+        uint64_t generation;
+
+        // Only the loading thread touches these, including during a switch.
+        mutable std::optional<pcsx2::Index> index;
+        mutable std::optional<mods::ReplacementMap> map;
+        mutable pcsx2::Cycles cycles; // points into `index`
+
+        mods::Options options(uint32_t w, uint32_t h, uint64_t room, unsigned supported) const
+        {
+            return {mipmaps, originalSize ? std::max(w, h) : maxSize, room,
+                    [supported](mods::TextureFormat f) { return (supported & (1u << unsigned(f))) != 0; }};
+        }
+    };
+
+    std::shared_ptr<const ActivePack> g_activePack;
+    bool g_backgroundTextures = true;
+
+    mods::cache::Cache &textureCache()
+    {
+        thread_local mods::cache::Cache cache(mods::directory("SOTC_TEXTURE_CACHE_DIR"));
+        return cache;
+    }
+
+    const pcsx2::Index &pcsx2Index(const ActivePack &active)
+    {
+        if (!active.index)
+        {
+            stream().progress([](auto &s) { s.indexing = true; });
+            const auto start = std::chrono::steady_clock::now();
+            const auto &pack = active.index.emplace(pcsx2::buildIndex(active.folder));
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            stream().progress([&](auto &s) {
+                s.indexing = false;
+                s.indexMs = std::chrono::duration<float, std::milli>(elapsed).count();
+                s.files = pack.rows.size();
+                s.duplicates = pack.duplicates;
+                s.ignored = pack.ignored;
+                s.usable = s.files - s.duplicates - s.ignored;
+            });
+            std::fprintf(stderr, "[sotc:textures] PCSX2 pack: %zu files, %zu regions, %zu malformed, %zu duplicates, %zu ignored names\n",
+                         pack.files.size(), pack.regions, pack.malformed, pack.duplicates, pack.ignored);
+            if (!keyLogPath().empty() && !pcsx2::writePackReport(pack, keyLogPath().parent_path() / "texture_pack.csv"))
+                std::fputs("[sotc:textures] cannot write texture_pack.csv\n", stderr);
+        }
+        return *active.index;
+    }
+
+    mods::Entry packEntry(const ActivePack &pack, const pcsx2::Match &match)
+    {
+        mods::Entry entry{mods::mappedImage(pack.folder, match.file), match.x, match.y, match.width, match.height, true};
+        if (pcsx2::extension(match.file.extension().string(), ".png"))
+        {
+            auto dds = match.file;
+            entry.fallback = mods::mappedImage(pack.folder, dds.replace_extension(".dds"));
+        }
+        return entry;
+    }
+
+    std::vector<mods::Entry> findReplacement(const ActivePack &pack, const TexSource &src, uint64_t nativeKey,
+                                             const std::optional<pcsx2::Key> &id, std::filesystem::path &file, bool &cycle)
+    {
+        if (!id)
+        {
+            if (!pack.mapPath.empty() && !pack.map)
+            {
+                stream().progress([](auto &s) { s.indexing = true; });
+                const auto start = std::chrono::steady_clock::now();
+                pack.map = mods::readReplacementMap(pack.mapPath);
+                if (!pack.map)
+                    pack.map.emplace(); // an invalid map must not enable filename matching
+                const auto elapsed = std::chrono::steady_clock::now() - start;
+                stream().progress([&](auto &s) {
+                    s.indexing = false;
+                    s.indexMs = std::chrono::duration<float, std::milli>(elapsed).count();
+                    s.files = s.usable = pack.map->size();
+                });
+            }
+            return mods::nativeEntries(pack.folder, nativeKey, src.width, src.height,
+                                       pack.map ? &*pack.map : nullptr, pack.gsAlpha);
+        }
+        const auto &index = pcsx2Index(pack);
+        std::vector<uint8_t> texels;
+        if (!index.files.contains(*id) && index.groups.contains({0, id->palette, id->bits}))
+            texels = levelTexels(src);
+        auto matches = pcsx2::find(index, *id, texels.empty() ? nullptr : texels.data());
+        if (matches.empty() && src.animation)
+            if (const auto *image = pack.cycles.find(index, *id, *src.animation, src.palette))
+            {
+                cycle = true;
+                matches.push_back({*image, 0, 0, src.width, src.height});
+            }
+        std::vector<mods::Entry> entries;
+        for (const auto &match : matches)
+        {
+            if (!entries.empty())
+                file += "|";
+            file += match.file;
+            entries.push_back(packEntry(pack, match));
+        }
+        return entries;
+    }
+
+    bool prepareReplacement(const ActivePack &pack, const std::vector<mods::Entry> &entries, const mods::Texture &original,
+                            mods::Options options, unsigned formats, mods::TextureImage &image, bool preload = false)
+    {
+        auto &cache = textureCache();
+        const auto key = cache.enabled() ? mods::cache::makeKey(pack.folder, entries, original, options, formats) : std::nullopt;
+        if (preload && (!key || cache.contains(*key)))
+            return true;
+        if (key)
+        {
+            const bool hit = cache.load(*key, options, image);
+            if (!preload)
+                stream().progress([&](auto &s) { ++(hit ? s.cacheHits : s.cacheMisses); });
+            if (hit)
+                return true;
+        }
+        bool copied = false;
+        options.copied = &copied;
+        options.preload = preload;
+        const bool loaded = original.pixels.empty() ? mods::loadEntry(entries.front(), options, image) :
+                                                      mods::compose(original, entries, options, image);
+        if (key && loaded)
+        {
+            const bool room = cache.store(*key, image, options, preload);
+            stream().progress([&](auto &s) { s.cacheBytes = cache.bytes(); });
+            if (preload)
+                return room;
+        }
+        return loaded || preload;
+    }
+
+    void configureCache(const texture_packs::Settings &settings, bool clear, bool reload)
+    {
+        const auto pack = g_activePack;
+        const uint64_t limit = uint64_t(settings.cacheGb) * mods::cache::GB;
+        std::function<bool()> step;
+        if (settings.preload && limit && pack->mapPath.empty() && texture_packs::cacheAvailable())
+        {
+            step = [pack, next = size_t{}]() mutable {
+                if (!textureCache().enabled())
+                    return false;
+                const auto &index = pcsx2Index(*pack);
+                if (!next)
+                    stream().progress([&](auto &s) { s.toPrepare = index.files.size(); });
+                if (textureCache().full())
+                    return false;
+                while (next < index.rows.size())
+                {
+                    const auto &row = index.rows[next++];
+                    if (!row.entry || row.entry->region || row.kept != next - 1)
+                        continue;
+                    const auto full = pcsx2::fullSize(row.entry->key.bits);
+                    const auto entry = packEntry(*pack, {row.file, 0, 0, full.width, full.height});
+                    const auto options = pack->options(full.width, full.height, UINT64_MAX, pack->formats);
+                    mods::TextureImage image;
+                    if (!prepareReplacement(*pack, {entry}, {full.width, full.height, 1, {}}, options, pack->formats, image, true))
+                        return false;
+                    stream().progress([](auto &s) { ++s.prepared; });
+                    return true;
+                }
+                return false;
+            };
+        }
+        stream().configure([pack, limit, clear, reload] {
+            auto &cache = textureCache();
+            cache.configure(limit, clear);
+            stream().progress([&](auto &s) {
+                s.cacheBytes = cache.bytes();
+                s.prepared = s.toPrepare = 0;
+            });
+            if (reload && pack->mapPath.empty() && !keyLogPath().empty())
+                pcsx2Index(*pack);
+        }, std::move(step));
+    }
+
+    uint32_t textureSizeLimit(int quality)
+    {
+        if (quality == texture_packs::Automatic)
+        {
+            uint32_t limit = 512;
+            const float target = 1.5f * 448 * native_renderer::effectiveRenderScale();
+            while (limit < 8192 && limit < target)
+                limit *= 2;
+            return limit;
+        }
+        if (quality >= texture_packs::Max512 && quality <= texture_packs::Max4K)
+            return 512u << (quality - texture_packs::Max512);
+        return 0;
+    }
+
+    void applyTextures(const texture_packs::Settings &value, uint32_t size, bool reload, bool clear)
+    {
+        static texture_packs::Settings previous;
+        static uint64_t generation = 0;
+        static bool initialized = false;
+        const texture_packs::Pack *selected = nullptr;
+        if (value.enabled)
+            for (const auto &pack : texture_packs::packs())
+                if (pack.id == value.pack)
+                    selected = &pack;
+        const auto limits = sotc_texture_stream::initialLimits(value.memoryMb, size);
+        const auto *overrideSize = std::getenv("SOTC_TEXTURE_MAX_SIZE");
+        const bool original = value.quality == texture_packs::OriginalSize && (!overrideSize || !*overrideSize);
+        const bool change = selected && (!g_activePack || reload || value.pack != previous.pack ||
+                            original != g_activePack->originalSize || limits.maxDimension != g_activePack->maxSize);
+        if ((g_activePack && !selected) || (change && initialized))
+        {
+            g_activePack.reset();
+            native_renderer::discardTextures();
+            g_creditReplacement = false;
+            if (!selected)
+            {
+                stream().reset(); // the idle thread stays: joining it would wait for a running job
+                std::lock_guard lock(g_keyLogMutex);
+                g_keyLog.clear();
+                native_renderer::setTextureBudget(0);
+            }
+        }
+        if (selected)
+        {
+            if (change)
+            {
+                keyLogPath(); // outlive the worker, even when preloading builds the index first
+                stream().reset();
+                using F = mods::TextureFormat;
+                unsigned formats = 0;
+                for (auto f : {F::Bc1, F::Bc2, F::Bc3, F::Bc7})
+                    if (native_renderer::supportsTextureFormat(f))
+                        formats |= 1u << unsigned(f);
+                const auto path = [](const std::string &s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); };
+                g_activePack = std::make_shared<ActivePack>(ActivePack{path(selected->folder), path(selected->map),
+                    selected->gsAlpha, original, !std::getenv("SOTC_NATIVE_NOMIPS"), limits.maxDimension, formats, ++generation, {}, {}, {}});
+            }
+            if (change || previous.memoryMb != value.memoryMb)
+                stream().setLimits(limits);
+            if (change || clear || previous.cacheGb != value.cacheGb || previous.preload != value.preload)
+                configureCache(value, clear, reload);
+        }
+        initialized = true;
+        g_backgroundTextures = value.background;
+        previous = value;
+    }
+
+    void replacementUploaded(uint64_t id)
+    {
+        if (id == kIntroCreditAtlas)
+            g_creditReplacement = true;
+    }
+
+    void deliverTextures()
+    {
+        if (!texture_packs::supported())
+            return;
+        static texture_packs::Settings pending;
+        static uint32_t dimension = 0;
+        static unsigned stable = 0;
+        static bool first = true, reload = false, clear = false;
+        const auto value = texture_packs::settings();
+        const auto requests = texture_packs::takeRequests();
+        const auto size = value.enabled && value.pack ? textureSizeLimit(value.quality) : 0;
+        if (value != pending || size != dimension || requests.reload || requests.clearCache)
+        {
+            pending = value;
+            dimension = size;
+            reload |= requests.reload;
+            clear |= requests.clearCache;
+            stable = 0;
+        }
+        if (first || (stable < 20 && ++stable == 20))
+        {
+            applyTextures(pending, dimension, reload, clear);
+            stable = 20;
+            first = reload = clear = false;
+        }
+        if (g_activePack)
+            stream().deliver(replacementUploaded, g_backgroundTextures);
+        static std::chrono::steady_clock::time_point next;
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= next)
+        {
+            texture_packs::publish(g_activePack ? stream().status() : texture_packs::Status{});
+            next = now + std::chrono::milliseconds(500);
+        }
+        if (!g_activePack)
+            return;
+        if (!keyLogPath().empty())
+        {
+            std::vector<KeyLog> logs;
+            {
+                std::lock_guard lock(g_keyLogMutex);
+                logs.swap(g_keyLog);
+            }
+            for (const auto &row : logs)
+                if (row.generation == g_activePack->generation)
+                    logTextureKey(keyLogPath(), row.generation, row.key, row.id, *row.src, row.result, row.file);
+        }
+    }
+
+    void requestReplacement(const std::shared_ptr<TexSource> &src, uint64_t key, uint64_t drawKey, uint32_t repeatWidth)
+    {
+        const bool log = !keyLogPath().empty();
+        if (!g_activePack)
+        {
+            if (log)
+            {
+                try
+                {
+                    if (const auto id = pcsx2Key(*src))
+                        logTextureKey(keyLogPath(), 0, key, *id, *src, "original", {});
+                }
+                catch (const std::exception &)
+                {
+                    // Logging is optional.
+                }
+            }
+            return;
+        }
+        stream().request(drawKey, [pack = g_activePack, src, key, repeatWidth, log](uint64_t room) -> std::optional<mods::TextureImage> {
+            const bool mapped = !pack->mapPath.empty();
+            const unsigned formats = repeatWidth ? 0 : pack->formats;
+            uint32_t dropped = 0;
+            bool crowded = false;
+            auto options = pack->options(src->width, src->height, room, formats);
+            options.dropped = &dropped;
+            options.crowded = &crowded;
+            mods::TextureImage image;
+            std::filesystem::path file;
+            bool found = false, cycle = false;
+            const auto tryEntries = [&](const std::vector<mods::Entry> &entries) {
+                if (entries.empty())
+                    return false;
+                found = true;
+                const auto &first = entries.front();
+                mods::Texture original{src->width, src->height, 1, {}};
+                if (entries.size() != 1 || first.x || first.y || first.width != src->width || first.height != src->height)
+                    if (!decodeTexture(*src, original.pixels, original.levels) || !original.levels)
+                        return false;
+                return prepareReplacement(*pack, entries, original, options, formats, image);
+            };
+            bool loaded = tryEntries(findReplacement(*pack, *src, key, std::nullopt, file, cycle));
+            try
+            {
+                if (log || (!loaded && !mapped && (!pcsx2Index(*pack).files.empty() || !pcsx2Index(*pack).groups.empty())))
+                    if (const auto id = pcsx2Key(*src))
+                    {
+                        const char *result = loaded ? "native" : crowded ? "waiting" : "no_match";
+                        if (!loaded && !mapped)
+                        {
+                            loaded = tryEntries(findReplacement(*pack, *src, key, id, file, cycle));
+                            if (!file.empty())
+                                result = loaded ? cycle ? "cycle" : "replaced" : crowded ? "waiting" : "load_failed";
+                        }
+                        if (log)
+                        {
+                            std::lock_guard lock(g_keyLogMutex);
+                            g_keyLog.push_back({pack->generation, key, *id, src, result, file});
+                        }
+                    }
+            }
+            catch (const std::exception &)
+            {
+                // Logging must not invalidate a native replacement.
+            }
+            stream().recordResult(!found, loaded ? dropped : 0, crowded);
+            if (!loaded)
+                return std::nullopt;
+            if (repeatWidth)
+            {
+                mods::Texture texture{image.width, image.height, image.levels, std::move(image.bytes)};
+                const uint32_t region = (texture.width * repeatWidth + src->width / 2u) / src->width;
+                cropTextureRepeatWidth(texture, std::max(1u, region));
+                image.width = texture.width;
+                image.levels = texture.levels;
+                image.bytes = std::move(texture.pixels);
+                mods::rgbaBounds(image);
+            }
+            return image;
+        });
+        if (!g_backgroundTextures)
+            stream().waitForUploads(replacementUploaded);
     }
 
     uint64_t decodedTexture(uint32_t header, uint32_t repeatWidth)
@@ -1047,15 +1546,22 @@ namespace sotc_native
             buttonAtlas = isButtonAtlas();
         }
         if (buttonAtlas) key = sotc_button_prompts::textureKey(key, g_buttonPromptVariant);
-        if (key == kIntroCreditAtlas && native_renderer::hasTexture(kPaddedIntroCreditAtlas))
-            return kPaddedIntroCreditAtlas;
         // Like the native font pages, repeat crops are derived textures.
         // Keep their renderer handles distinct from the pack's base key.
         const uint64_t drawKey = repeatWidth ? (key & 0x000FFFFFFFFFFFFFull) |
                                              (static_cast<uint64_t>(std::countr_zero(repeatWidth)) << 52u) |
                                              0x0210000000000000ull
                                            : key;
-        if (native_renderer::hasTexture(drawKey))
+        const bool resident = native_renderer::hasTexture(drawKey);
+        if (key == kIntroCreditAtlas)
+        {
+            if (resident && g_creditReplacement)
+                return drawKey;
+            g_creditReplacement = false;
+            if ((resident || !g_activePack) && native_renderer::hasTexture(kPaddedIntroCreditAtlas))
+                return kPaddedIntroCreditAtlas;
+        }
+        if (resident)
             return drawKey;
         const uint64_t decodeStart = native_renderer::tuning().frameLog ? native_renderer::nowUs() : 0u;
         auto src = std::make_shared<TexSource>();
@@ -1084,28 +1590,10 @@ namespace sotc_native
                              prompts = buttonAtlas ? g_buttonPrompts : desktop_input::PromptProfile{}]
             (sotc_texture_mods::Texture &texture)
         {
-            const auto &replacementDir = sotc_texture_mods::replacements();
             const auto &exportDir = sotc_texture_mods::dumps();
-            const bool replace = !compare && !buttonAtlas && !replacementDir.empty();
             const bool exportOriginal = !compare && !buttonAtlas && !exportDir.empty();
             static const char *rawDumpDir = std::getenv("SOTC_TEXDUMP_DIR");
             const char *rawDump = compare ? nullptr : rawDumpDir;
-            static const bool mipmaps = std::getenv("SOTC_NATIVE_NOMIPS") == nullptr;
-            const auto applyReplacement = [&]
-            {
-                return replace && sotc_texture_mods::loadReplacement(replacementDir, key, width, height, mipmaps, texture);
-            };
-            const auto prepareRepeatRegion = [&]
-            {
-                if (repeatWidth)
-                {
-                    const uint32_t region = (texture.width * repeatWidth + width / 2u) / width;
-                    cropTextureRepeatWidth(texture, std::max(1u, region));
-                }
-                return true;
-            };
-            if (!exportOriginal && !rawDump && applyReplacement())
-                return prepareRepeatRegion();
             if (!decodeTexture(*src, texture.pixels, texture.levels) || !texture.levels)
                 return false;
             texture.width = width;
@@ -1127,23 +1615,26 @@ namespace sotc_native
                     std::fclose(f);
                 }
             }
-            if (exportOriginal || rawDump)
-                applyReplacement();
-            return prepareRepeatRegion();
+            if (repeatWidth)
+            {
+                const uint32_t region = (texture.width * repeatWidth + width / 2u) / width;
+                cropTextureRepeatWidth(texture, std::max(1u, region));
+            }
+            return true;
         };
-        const auto finish = [key, drawKey](const sotc_texture_mods::Texture &texture)
+        const auto finish = [src, key, drawKey, repeatWidth, replace = !buttonAtlas && !g_palNativeCompare]
+            (const mods::Texture &texture)
         {
-            if (key == kIntroCreditAtlas && uploadPaddedIntroCredits(texture))
-                return kPaddedIntroCreditAtlas;
-            native_renderer::uploadTexture(drawKey, texture.width, texture.height, texture.pixels.data(), texture.levels);
-            return drawKey;
+            const bool padded = key == kIntroCreditAtlas && uploadPaddedIntroCredits(texture);
+            // A pending pack image needs a resident id even while we draw the padded atlas.
+            if (!padded || (replace && g_activePack))
+                native_renderer::uploadTexture(drawKey, texture.width, texture.height, texture.pixels.data(), texture.levels);
+            if (replace)
+                requestReplacement(src, key, drawKey, repeatWidth);
+            return padded && !g_creditReplacement ? kPaddedIntroCreditAtlas : drawKey;
         };
-        // Decode on the worker and upload on the render thread. With a budget
-        // for the frame's own time (Android) a small texture is made at once;
-        // one from a texture pack never is (a file read and unpacked).
         const uint64_t pixels = static_cast<uint64_t>(width) * height;
-        const bool atOnce = buttonAtlas || changedInPlace ||
-                            (sotc_texture_mods::replacements().empty() && native_renderer::buildInline(pixels * 4u + pixels * 4u / 3u));
+        const bool atOnce = buttonAtlas || changedInPlace || native_renderer::buildInline(pixels * 4u + pixels * 4u / 3u);
         auto out = std::make_shared<sotc_texture_mods::Texture>();
         auto ok = std::make_shared<bool>(false);
         // The small button atlas is needed in this frame when a device changes.
@@ -2520,6 +3011,7 @@ namespace sotc_native
                                      static_cast<unsigned long long>(g_skinnedDraws));
                 }
                 clearPendingSkin();
+                deliverTextures();
                 native_renderer::beginFrame();
                 if (g_palNativePreview)
                 {
@@ -2542,6 +3034,7 @@ namespace sotc_native
             endFrame();
             clearPendingSkin();
             frameLog();
+            deliverTextures();
             native_renderer::beginFrame();
             g_frame = frame;
             sampleUsaViewport();
@@ -2579,7 +3072,7 @@ namespace sotc_native
         {0x010A24C0u, 0x010A5270u}, // spriteDrawSpriteTexNoSet .. spriteDrawSpriteST2 (menus, title, map)
         {0x0108A288u, 0x0108A758u}, // drawFrontFog, fadeScreen, drawDemoBar (cinema bars)
         {0x0134B490u, 0x0134B6F8u}, // subtitles (pre-rendered lines, a textured sprite)
-        {0x0135EFB8u, 0x0135F9D8u}, // staff roll of the ending (glyphs in the lower cinema bar)
+        {0x0135EFB8u, 0x0135F9D8u}, // staff roll of the ending (scrolling glyphs)
         {0x013F6B20u, 0x013F8AA0u}, // all HUD gauge helpers, including the attack-charge ring
         {0x014033F0u, 0x01403558u}, // title menu backdrop
         {0x001C2DD0u, 0x001C30D0u}, // loading indicator (lines)

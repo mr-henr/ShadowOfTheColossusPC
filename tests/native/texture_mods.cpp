@@ -7,6 +7,17 @@ namespace mods = sotc_texture_mods;
 
 namespace
 {
+    bool loadReplacement(const mods::fs::path &folder, uint64_t key, uint32_t width, uint32_t height,
+                         bool mipmaps, mods::Texture &texture)
+    {
+        const auto entries = mods::nativeEntries(folder, key, width, height, nullptr);
+        mods::TextureImage image;
+        if (entries.empty() || !mods::loadEntry(entries.front(), mods::Options{mipmaps}, image))
+            return false;
+        texture = {image.width, image.height, image.levels, std::move(image.bytes)};
+        return true;
+    }
+
     void put32(std::vector<uint8_t> &bytes, size_t offset, uint32_t value)
     {
         for (unsigned i = 0; i < 4; ++i)
@@ -92,7 +103,7 @@ int main(int argc, char **argv)
     append(bc1, std::array<uint8_t, 8>{0, 0, 0, 0xf8, 0xe4, 0, 0, 0});
     append(bc1, std::array<uint8_t, 8>{0xe0, 0x07, 0, 0, 0, 0, 0, 0});
     write(ddsPath, bc1);
-    assert(mods::loadReplacement(folder, id, 1, 1, false, texture));
+    assert(loadReplacement(folder, id, 1, 1, false, texture));
     assert(texture.width == 2 && texture.levels == 1); // PNG takes precedence.
 
     // The Raylib exporter writes IHDR, IDAT, and IEND in that order.
@@ -114,7 +125,7 @@ int main(int argc, char **argv)
     truncated.resize(truncated.size() - 4); // IEND without its CRC.
     write(path, truncated);
     assert(!mods::load(path, 1, 1, false, texture));
-    assert(mods::loadReplacement(folder, id, 1, 1, false, texture));
+    assert(loadReplacement(folder, id, 1, 1, false, texture));
     assert(texture.width == 4 && texture.levels == 1); // DDS fallback.
     write(path, validPng);
 
@@ -136,7 +147,7 @@ int main(int argc, char **argv)
     auto bc2 = ddsHeader(4, 4, "DXT3");
     append(bc2, std::array<uint8_t, 16>{0xf4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xf8, 0x03, 0, 0, 0});
     write(ddsOnlyPath, bc2);
-    assert(mods::loadReplacement(folder, ddsOnlyId, 1, 1, false, texture));
+    assert(loadReplacement(folder, ddsOnlyId, 1, 1, false, texture));
     assert(texture.levels == 1 && texture.pixels.size() == 64);
     assert(hasColor(texture, 0, {170, 0, 0, 34}));
     assert(hasColor(texture, 1, {0, 0, 0, 128}));
@@ -158,11 +169,11 @@ int main(int argc, char **argv)
 
     bc3.pop_back();
     write(ddsOnlyPath, bc3);
-    assert(!mods::loadReplacement(folder, ddsOnlyId, 5, 3, false, texture));
+    assert(!loadReplacement(folder, ddsOnlyId, 5, 3, false, texture));
     assert(texture.width == 5 && texture.pixels.size() == 60); // Caller can retain the original.
-    put32(bc2, 16, 4097);
+    put32(bc2, 16, 8193);
     write(ddsOnlyPath, bc2);
-    assert(!mods::loadDds(ddsOnlyPath, 4097, 4, false, texture));
+    assert(!mods::loadDds(ddsOnlyPath, 8193, 4, false, texture));
     put32(bc1, 28, 10);
     write(ddsOnlyPath, bc1);
     assert(!mods::loadDds(ddsOnlyPath, 4, 4, false, texture));
@@ -188,6 +199,9 @@ int main(int argc, char **argv)
     const auto map = mods::readReplacementMap(mapPath);
     assert(map && map->size() == 1 && map->count(id) && !map->count(ddsOnlyId));
     assert(map->at(id).png == pngRelative && map->at(id).dds == ddsRelative);
+    const auto mapped = mods::nativeEntries(mappedFolder, id, 2, 2, &*map, true);
+    assert(mapped.size() == 1 && mapped.front().gsAlpha && !mapped.front().fallback.empty());
+    assert(mods::nativeEntries(mappedFolder, ddsOnlyId, 2, 2, &*map).empty());
     assert(mods::load(mods::mappedImage(mappedFolder, map->at(id).png), 2, 2, false, texture));
     assert(mods::loadDds(mods::mappedImage(mappedFolder, map->at(id).dds), 2, 2, true, texture));
     assert(mods::load(mods::mappedImage(mappedFolder, map->at(id).png), 2, 2, false, texture, true));
@@ -282,7 +296,7 @@ int main(int argc, char **argv)
     }
     bc7[148] = 0; // BC7's mode field contains no set bit.
     write(ddsOnlyPath, bc7);
-    assert(!mods::loadReplacement(folder, ddsOnlyId, 4, 32, false, texture));
+    assert(!loadReplacement(folder, ddsOnlyId, 4, 32, false, texture));
     assert(texture.width == 4 && texture.height == 32);
     return 0;
 }

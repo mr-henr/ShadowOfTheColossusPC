@@ -13,7 +13,7 @@ namespace ui
     enum class Face { Regular, Medium, Serif };
     enum class Icon
     {
-        Quality, Effects, Display, States, System, Debug, Sigil, Check, Previous, Next, PadCross, PadCircle, PadTriangle
+        Quality, Effects, Textures, Display, States, System, Debug, Sigil, Check, Previous, Next, PadCross, PadCircle, PadTriangle
     };
 
     // `size` is the em size in pixels. The capitals are centred between y and y + size.
