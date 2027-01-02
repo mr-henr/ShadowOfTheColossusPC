@@ -246,6 +246,7 @@ int main(int argc, char **argv)
 
     // Refused for lack of room: kept for later, not a failure.
     {
+        stream.deliver(nullptr, false); // the worker counts barrier 24 only after its signal
         const auto before = stream.status();
         stream.request(28, [&](uint64_t) -> std::optional<TextureImage> {
             stream.recordResult(false, 0, true);
