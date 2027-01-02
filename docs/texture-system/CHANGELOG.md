@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Took the original's keep-awake change (`c1b5bf2`): the PC no longer sleeps while the game is open.
 - Menu sprites no longer show the other side of their picture at the edge: no stray "V" in the Portuguese options, and no
   hairline cuts in the title.
 - Textures paired with PCSX2 dumps by an earlier launcher stay, and packs made of symbolic links are found again.

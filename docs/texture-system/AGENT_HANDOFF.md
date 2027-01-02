@@ -2,6 +2,19 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-02: the original's keep-awake change taken
+
+- **Goal:** the fork was two commits behind upstream `main` (`a717f10` and its merge `c1b5bf2`).
+- **Findings:** one change: a power request while the window is open (`desktop_keep_awake`, `ps2_runtime.cpp`). No conflicts.
+  Both versions merge cleanly with upstream `main`. Both conflict with its draft launcher, upstream pull request 215, in
+  `tools/desktop/main.py` (5 places) and `tools/desktop/assets/launcher-languages.tsv` (1 place), nowhere else.
+- **Tests, Windows:** both versions built. Hidden window, OpenGL, against the installed game: opening, title and Options in
+  English with the reference pack and in Portuguese without it, and a time attack route; 3D scenes differ only in timing.
+  Vulkan ran without errors, pictures not seen. Visible window, both versions, plus Vulkan with the menu: the game logs
+  `[awake] system=1 display=1`. Not tested: waiting for the PC to sleep, and Linux.
+- **Commits:** `1229fe9` in `feature/pcsx2-texture-packs`, `6ac4548` in `feature/in-game-settings`, `161e334` here. `main`
+  was fast-forwarded. The delivered folder was not updated.
+
 ## 2027-01-02: menu sprites clamp at the edge of their picture
 
 - **Goal:** the stray "V" after "Câmera Horizontal" and "Mira Horizontal" in the Brazilian Portuguese options.

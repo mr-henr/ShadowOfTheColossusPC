@@ -9,6 +9,7 @@ by a player and the PAL edition are not done.
 | Upstream | https://github.com/GenissonEmilio/ShadowOfTheColossusPC |
 | Fork | https://github.com/mr-henr/ShadowOfTheColossusPC |
 | Base commit | `b06394888d0b4c906f7034771782749ea8fd6231` (tag `v1.2.46`, 2026-12-30) |
+| Last upstream commit taken | `c1b5bf2` (2027-01-02, after `v1.2.46`, not in a release) |
 | Integration branch | `integration/native-texture-support` |
 | Upstream license | GPL-3.0 (launcher under `tools/desktop`: MIT) |
 
