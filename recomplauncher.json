@@ -1,7 +1,7 @@
 {
   "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
-  "repo": "GenissonEmilio/ShadowOfTheColossusPC",
+  "repo": "mr-henr/ShadowOfTheColossusPC",
   "game": {
     "kind": "iso",
     "label": "Shadow of the Colossus PS2 disc image (SCUS-97472 USA or SCES-53326 PAL)",
