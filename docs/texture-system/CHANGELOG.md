@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Windows: a PlayStation controller over Bluetooth is no longer left without buttons in the game by the launcher.
 - Windows: the opening no longer drops to 5 FPS with VSync on with an Intel driver.
 - Windows: the F1 menu and co-op sessions no longer drop the game to 10 FPS or less with that driver.
 - Windows: the game no longer crashes when the sound moves to another output, such as an HDMI TV turning off and on.

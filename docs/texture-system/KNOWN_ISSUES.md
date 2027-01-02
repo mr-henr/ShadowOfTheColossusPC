@@ -40,3 +40,6 @@
 - **PAL edition:** the launcher and the pack importer refuse packs there, and neither the GS compatibility renderer nor
   the native renderer replaces textures with that disc. Not tested, because it needs a European disc; how many names of the
   reference pack match that edition is unknown.
+- **Bluetooth PlayStation controller switched by another program (Windows):** once any program turns on the enhanced
+  reports (the launcher no longer does), the game sees the controller but gets no input until it is turned off and on.
+  Steam and browsers are likely to do it (not tested). The game reads DirectInput only and does not parse report 0x11.
