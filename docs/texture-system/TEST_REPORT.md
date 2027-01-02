@@ -340,3 +340,6 @@ the test window at 25 s and 50 s.
 The owner's play test the same day stalled at 4 FPS for 8 s at 4 min 35 s. Its log shows co-op starting to host right
 before, which kept the overlay flag up: the same path as the menu. Co-op itself was not run again (hosting would open a
 network port and a firewall prompt). Not checked: Vulkan, another GPU or PC, Linux, Android, tearing by eye.
+
+Installed in the delivered folder from `95bc8d9` (previous files in `jogar/reserva-2027-01-01-abertura`); the same menu
+test on the installed `game.exe` kept 59 to 60 FPS with the menu open.
