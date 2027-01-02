@@ -2,6 +2,24 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-02: pull request 217 opened in the original
+
+- **Goal:** open the single pull request GenissonEmilio asked for, with the text approved by the owner:
+  https://github.com/GenissonEmilio/ShadowOfTheColossusPC/pull/217, from `feature/in-game-settings` `6ea799e`.
+- **Findings:** minutes before, upstream merged its new launcher (pull request 215, `d2e6376`), which conflicted in
+  `tools/desktop/main.py` and `launcher-languages.tsv`. The pack options moved into the new Textures section, the profile
+  cards show **Custom** when a pack has its own size, and the page is read again when it opens and when the game closes.
+  `launcher-languages.tsv` keeps both lists.
+- **Tests:** GitHub's Linux and Windows checks passed on `6ea799e`. On Windows, from source, a script driving the real
+  window switched two small packs, installed a ZIP, changed size and profile and cleared the cache. `test_launcher_gamepad.py
+  --source` stops at the same file chooser step here with and without our changes. Codex found one stale profile state
+  (fixed in `ccd8292`) and one left as it is: a shader import finishing during a pack install enables Play early, and the
+  click does nothing until the install ends. The game itself was not run again: the merge changed no game source.
+- **Commits:** `4ae339c`, `ccd8292` in `feature/pcsx2-texture-packs`; `fc0f411`, `6ea799e` in `feature/in-game-settings`.
+  Fork `main` is at `d2e6376`. The delivered folder still has the old launcher.
+- **Next steps:** wait for upstream's tests and answer the review. Its checks need a maintainer's approval to run. Editing
+  by maintainers is off. New commits on `feature/in-game-settings` go into the pull request.
+
 ## 2027-01-02: one pull request for the original, prepared and not opened
 
 - **Goal:** GenissonEmilio asked for a single pull request with the integrated menu, and will test on the PC and on Android.
