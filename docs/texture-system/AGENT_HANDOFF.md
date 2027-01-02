@@ -2,6 +2,18 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-01: upgrading from 1.2.46
+
+- **Goal:** nothing a 1.2.46 player saw may disappear after upgrading.
+- **Findings:** `texture-map.json` packs and native folders were unaffected. Maps paired with PCSX2 dumps were no longer
+  passed to the game, and linked files were skipped. Both fixed. Still different on purpose: pack textures are sized to
+  the render resolution by default (`texture_quality` Automatic); 1.2.46 had no limit (choose Pack size).
+- **Files:** `tools/desktop/texture_mods.py` (`paired_map`), pack list column `gs+names`, `ActivePack::mapOnly()` in
+  `sotc_native.cpp`.
+- **Tests:** profiles made by the 1.2.46 code load in the branch; hidden game run with a 12-entry paired map: the 12
+  came from the map and 251 others by name; native and graphics tests as before. The linked file test skips on Windows.
+- **Next steps:** the menu branch takes this commit.
+
 ## 2027-01-01: branch for the original project
 
 - **Goal:** the fork's changes without the integrated menu, ready to become a pull request to GenissonEmilio. A release

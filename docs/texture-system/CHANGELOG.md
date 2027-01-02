@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Textures paired with PCSX2 dumps by an earlier launcher stay, and packs made of symbolic links are found again.
 - The launcher and RecompLauncher look for updates in this fork, so an original release does not replace it.
 - Windows: a PlayStation controller over Bluetooth is no longer left without buttons in the game by the launcher.
 - Windows: the opening no longer drops to 5 FPS with VSync on with an Intel driver.
