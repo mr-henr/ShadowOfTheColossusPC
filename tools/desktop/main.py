@@ -1586,6 +1586,7 @@ class Launcher:
             return
         self.play_button.set_sensitive(bool(self.library.disc) and not (self.busy or self.process))
         self.refresh_prepare_controls()
+        self.refresh_graphics()
         self.refresh_texture_pack()
         if error:
             self.error(failure, str(error))
