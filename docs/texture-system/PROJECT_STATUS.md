@@ -1,6 +1,6 @@
 # Project status
 
-Updated: 2027-01-01. Phases 0 to 6 done: the pack loads by file name, in the background, with known coverage
+Updated: 2027-01-02. **Upstream merged the fork's work** (pull request 217, with the in-game settings) on 2027-01-02. Phases 0 to 6 done: the pack loads by file name, in the background, with known coverage
 (`COMPATIBILITY_REPORT.md`), and is chosen in the menu and the launcher, with sizes, presets and a disk cache. Full validation
 by a player and the PAL edition are not done.
 
@@ -10,6 +10,7 @@ by a player and the PAL edition are not done.
 | Fork | https://github.com/mr-henr/ShadowOfTheColossusPC |
 | Base commit | `b06394888d0b4c906f7034771782749ea8fd6231` (tag `v1.2.46`, 2026-12-30) |
 | Last upstream commit taken | `d2e6376` (2027-01-02, after `v1.2.46`, not in a release) |
+| Upstream `main` | `ea21a0f`: pull request 217 (`6ea799e`) and its follow-up 218, neither released yet. The fork has not taken 218 |
 | Integration branch | `integration/native-texture-support` |
 | Upstream license | GPL-3.0 (launcher under `tools/desktop`: MIT) |
 

@@ -15,7 +15,7 @@
 | Crash with sound devices | Audio crash thread (Claude wrote it) | `claude/audio-device-crash`: `ps2xRuntime/CMakeLists.txt`, `tools/qa/audio_reroute.c` | Done, integrated |
 | Slow menu and co-op | Opening thread (Claude wrote it, Codex reviewed) | `claude/overlay-vsync-stall`: `ps2_runtime.cpp`, `desktop_video.cpp`, `desktop_frame_pacing.h` | Done |
 | Slow opening cinematic | Opening thread (Claude wrote it, Codex reviewed) | `claude/vsync-render-stall`: window loop in `ps2_runtime.cpp`, `desktop_input.cpp`, `achievements.*`, `tests/native/desktop_input.cpp` | Done |
-| Settings in the game's own Options screen | In-game settings thread (Claude wrote it, Codex reviewed) | `feature/in-game-settings`, on top of `feature/pcsx2-texture-packs`: `sotc_game_settings.h`, `sotc_menu_font.h`, `game_settings.h`, `host_menu.cpp`, a hook in `sotc_native.cpp` | Done, kept apart from the integration branch |
+| Settings in the game's own Options screen | In-game settings thread (Claude wrote it, Codex reviewed) | `feature/in-game-settings`, on top of `feature/pcsx2-texture-packs`: `sotc_game_settings.h`, `sotc_menu_font.h`, `game_settings.h`, `host_menu.cpp`, a hook in `sotc_native.cpp` | Done, merged upstream in pull request 217 (2027-01-02) |
 
 The fork's owner decided on 2027-01-02 to build the in-game settings before talking to GenissonEmilio, in a branch of their own, so that the port's
 author can take the texture packs with or without them. F1 stays. The PAL edition would need its own addresses.

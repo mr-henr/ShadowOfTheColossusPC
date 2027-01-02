@@ -2,6 +2,14 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-02: pull request 217 merged by the original
+
+- **State:** GenissonEmilio merged https://github.com/GenissonEmilio/ShadowOfTheColossusPC/pull/217 (`6ea799e`) at
+  18:19 UTC and added pull request 218 on top (`ea21a0f`): it keeps the game's Options page ready after another tab, and
+  edits the contributors in the launcher's About page. Read from the public API and `upstream/main`; not built or run here.
+- **Next steps:** nothing is owed. The owner left the rest to GenissonEmilio. Before new work, bring `upstream/main` into
+  `main` and the integration branch.
+
 ## 2027-01-02: pull request 217 opened in the original
 
 - **Goal:** open the single pull request GenissonEmilio asked for, with the text approved by the owner:
