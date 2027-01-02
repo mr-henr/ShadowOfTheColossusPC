@@ -3198,6 +3198,20 @@ namespace sotc_native
     // an in-flight sprite retains its sampling state across save/load.
     constexpr uint32_t kLifeBarRepeatShift = 12u;
     constexpr uint64_t kLifeBarRepeatMask = 0xFull << kLifeBarRepeatShift;
+    // CLAMP_1 of spriteDrawSpriteTexNoSet and spriteDrawSprite, in unused PRIM bits
+    // too: bit 0 is WMS = CLAMP, bit 1 WMT = CLAMP (DrawState::clamp).
+    constexpr uint32_t kSpriteClampShift = 16u;
+    constexpr uint64_t kSpriteClampMask = 3ull << kSpriteClampShift;
+
+    bool inSpriteDraw(uint32_t caller) { return caller >= 0x010A24C0u && caller < 0x010A4120u; }
+
+    void captureSpriteClamp(uint32_t caller, uint64_t value)
+    {
+        g_2d.prim &= ~kSpriteClampMask;
+        if (inSpriteDraw(caller))
+            g_2d.prim |= ((value & 3u) == 1u ? 1ull << kSpriteClampShift : 0u) |
+                         (((value >> 2) & 3u) == 1u ? 2ull << kSpriteClampShift : 0u);
+    }
 
     void captureLifeBarClamp(uint32_t caller, uint32_t stack, uint64_t value)
     {
@@ -3265,7 +3279,10 @@ namespace sotc_native
                     vertex.u *= static_cast<float>(width) / static_cast<float>(repeatWidth);
             }
             else
+            {
                 state.texture = font ? palFontTexture(a.batchHeader) : texture(a.batchHeader);
+                state.clamp = static_cast<uint8_t>((a.batchPrim & kSpriteClampMask) >> kSpriteClampShift);
+            }
             if (state.texture == kPaddedIntroCreditAtlas)
                 for (auto &vertex : a.batch)
                     vertex.u *= 0.5f;
@@ -3308,6 +3325,7 @@ namespace sotc_native
         const uint64_t key = (a.prim & 0x150u) ^ ((a.alpha & 0xFFu) << 12) ^
             (static_cast<uint64_t>(a.header) << 20) ^ (static_cast<uint64_t>(a.layer) << 56) ^
             ((a.prim & kLifeBarRepeatMask) << (52u - kLifeBarRepeatShift)) ^
+            ((a.prim & kSpriteClampMask) >> kSpriteClampShift) ^
             (packetDepth ? kPacketDepthBatch : 0u);
         if (packetDepth)
             for (auto *vertex : {&v0, &v1, &v2})
@@ -4231,11 +4249,18 @@ namespace sotc_native
             if (ra == 0x01403470u && reg == 0x47u && value == 0x31001u)
                 g_titleBackdropDrawn = true;
             if (reg == 0x08u)
+            {
                 captureLifeBarClamp(ra, GPR_U32(ctx, 29), value);
-            // The verified sprite's PRIM immediately follows its CLAMP.
-            // Other draw paths start a fresh primitive without the state.
-            const uint64_t repeat = reg == 0x00u && ra == 0x010A5050u ? g_2d.prim & kLifeBarRepeatMask : 0u;
-            feed2D(reg, value | repeat);
+                captureSpriteClamp(ra, value);
+            }
+            // These sprites write PRIM after their CLAMP. Other draw paths
+            // start a fresh primitive without the state.
+            uint64_t sampling = 0;
+            if (reg == 0x00u && ra == 0x010A5050u)
+                sampling = g_2d.prim & kLifeBarRepeatMask;
+            else if (reg == 0x00u && inSpriteDraw(ra))
+                sampling = g_2d.prim & kSpriteClampMask;
+            feed2D(reg, value | sampling);
             break;
         }
         g_gsReg(rdram, ctx, runtime);
