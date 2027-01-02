@@ -1,12 +1,8 @@
 # Changelog of this fork
 
-## 1.2.4601, 2027-01-01
+## Unreleased
 
-First release of the fork, on upstream 1.2.46. Windows x86_64 only.
-
-- The launcher and RecompLauncher take updates from this fork, not from the original repository.
-- Fork versions are the upstream version plus two digits: 1.2.4601 is the first release on 1.2.46.
-
+- The launcher and RecompLauncher look for updates in this fork, so an original release does not replace it.
 - Windows: a PlayStation controller over Bluetooth is no longer left without buttons in the game by the launcher.
 - Windows: the opening no longer drops to 5 FPS with VSync on with an Intel driver.
 - Windows: the F1 menu and co-op sessions no longer drop the game to 10 FPS or less with that driver.

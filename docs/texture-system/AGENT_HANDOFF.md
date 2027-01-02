@@ -2,6 +2,18 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-01: branch for the original project
+
+- **Goal:** the fork's changes without the integrated menu, ready to become a pull request to GenissonEmilio. A release
+  was prepared and then dropped at the owner's request; no release exists.
+- **Branch:** `feature/pcsx2-texture-packs`, on upstream `b063948` (v1.2.46): the independent fixes as their own
+  commits, then the texture packs. Without `docs/texture-system`, the agent files, `tools/qa/texture_tour.cpp` and the
+  fork's update repository. The version with the menu goes on top of it.
+- **Tests and results:** compiled sources identical to a fresh kit build; Python tests and the window tests that fail
+  on Windows fail the same way on upstream; native and Windows workflow tests pass. Local scripts in `research/fork-release`.
+- **Review:** Codex found no fork content left; the xxHash notice was added to the packages.
+- **Next steps:** the pull request waits for the owner's approval.
+
 ## 2027-01-01: crash when Windows moves the sound
 
 Branch `claude/audio-device-crash`, from the integration branch with phases 4 and 6.
