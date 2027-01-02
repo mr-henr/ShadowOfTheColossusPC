@@ -629,6 +629,18 @@ class GraphicsTests(unittest.TestCase):
                               f"texturePackSearchEnabled={int(eligible)}", log)
                 self.assertEqual(mods.preferences(), (pack, True))
 
+    def test_linked_files_still_make_a_pack(self):
+        mods = TextureMods(self.library)
+        pack = self.folder.resolve() / "linked"
+        pack.mkdir()
+        self.write_texture_png(self.folder / "image.png", 64)
+        try:
+            (pack / "0400123456789abc.png").symlink_to(self.folder / "image.png")
+        except OSError:
+            self.skipTest("symbolic links need a privilege on this system")
+        mods.set_pack(pack)
+        self.assertEqual(self.pack_rows(mods)[0][2:], [str(pack), "", ""])
+
     @staticmethod
     def write_texture_png(path, alpha, color=40, width=2, height=2):
         def chunk(kind, data):
@@ -666,8 +678,10 @@ class GraphicsTests(unittest.TestCase):
         environment = mods.environment()
         report = mods.active_cache(mods.state(), pack.parent)["report"]
         self.assertEqual(report, dict(matched=1, unmatched=1, ambiguous=0, ignored=1))
-        # The game reads the names itself. The map is for export.
-        self.assertEqual(self.pack_rows(mods)[0][3:], ["", ""])
+        # Paired textures stay, with paths inside replacements; the others are found by name.
+        root, adapter, alpha = self.pack_rows(mods)[0][2:]
+        self.assertEqual((Path(root).name, alpha), ("replacements", "gs+names"))
+        self.assertIn(f"0400123456789abc\tCenário/{pc_name}.PNG", Path(adapter).read_text(encoding="utf-8"))
         table = mods.map_path(mods.active_cache(mods.state(), pack.parent))
         self.assertIn(f"0400123456789abc\tTexturas HQ/SCUS-97472/replacements/Cenário/{pc_name}.PNG", table.read_text(encoding="utf-8"))
         self.assertEqual(mods.environment(supported=False)["SOTC_TEXTURE_MOD_MAP"], "")

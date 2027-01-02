@@ -1062,7 +1062,7 @@ namespace sotc_native
     struct ActivePack
     {
         std::filesystem::path folder, mapPath;
-        bool gsAlpha, originalSize, mipmaps;
+        bool gsAlpha, namesToo, originalSize, mipmaps;
         uint32_t maxSize;
         unsigned formats;
         uint64_t generation;
@@ -1071,6 +1071,9 @@ namespace sotc_native
         mutable std::optional<pcsx2::Index> index;
         mutable std::optional<mods::ReplacementMap> map;
         mutable pcsx2::Cycles cycles; // points into `index`
+
+        // Only the map names its textures; no lookup by PCSX2 name.
+        bool mapOnly() const { return !mapPath.empty() && !namesToo; }
 
         mods::Options options(uint32_t w, uint32_t h, uint64_t room, unsigned supported) const
         {
@@ -1139,7 +1142,8 @@ namespace sotc_native
                 stream().progress([&](auto &s) {
                     s.indexing = false;
                     s.indexMs = std::chrono::duration<float, std::milli>(elapsed).count();
-                    s.files = s.usable = pack.map->size();
+                    if (pack.mapOnly()) // otherwise the counts are the index's
+                        s.files = s.usable = pack.map->size();
                 });
             }
             return mods::nativeEntries(pack.folder, nativeKey, src.width, src.height,
@@ -1202,7 +1206,7 @@ namespace sotc_native
         const auto pack = g_activePack;
         const uint64_t limit = uint64_t(settings.cacheGb) * mods::cache::GB;
         std::function<bool()> step;
-        if (settings.preload && limit && pack->mapPath.empty() && texture_packs::cacheAvailable())
+        if (settings.preload && limit && !pack->mapOnly() && texture_packs::cacheAvailable())
         {
             step = [pack, next = size_t{}]() mutable {
                 if (!textureCache().enabled())
@@ -1236,7 +1240,7 @@ namespace sotc_native
                 s.cacheBytes = cache.bytes();
                 s.prepared = s.toPrepare = 0;
             });
-            if (reload && pack->mapPath.empty() && !keyLogPath().empty())
+            if (reload && !pack->mapOnly() && !keyLogPath().empty())
                 pcsx2Index(*pack);
         }, std::move(step));
     }
@@ -1297,7 +1301,7 @@ namespace sotc_native
                         formats |= 1u << unsigned(f);
                 const auto path = [](const std::string &s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); };
                 g_activePack = std::make_shared<ActivePack>(ActivePack{path(selected->folder), path(selected->map),
-                    selected->gsAlpha, original, !std::getenv("SOTC_NATIVE_NOMIPS"), limits.maxDimension, formats, ++generation, {}, {}, {}});
+                    selected->gsAlpha, selected->namesToo, original, !std::getenv("SOTC_NATIVE_NOMIPS"), limits.maxDimension, formats, ++generation, {}, {}, {}});
             }
             if (change || previous.memoryMb != value.memoryMb)
                 stream().setLimits(limits);
@@ -1384,7 +1388,7 @@ namespace sotc_native
             return;
         }
         stream().request(drawKey, [pack = g_activePack, src, key, repeatWidth, log](uint64_t room) -> std::optional<mods::TextureImage> {
-            const bool mapped = !pack->mapPath.empty();
+            const bool mapped = pack->mapOnly();
             const unsigned formats = repeatWidth ? 0 : pack->formats;
             uint32_t dropped = 0;
             bool crowded = false;

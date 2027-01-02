@@ -24,15 +24,17 @@ static void choices(const fs::path &dir)
                            "4\tbad\tfoo\t\tgs\textra\n"
                            "16777215\tfirst\tfoo\t\t\r\n"
                            "16777215\tduplicate\tbar\t\t\n"
-                           "5\tsecond\tbar\tmap.tsv\tgs\n";
+                           "5\tsecond\tbar\tmap.tsv\tgs\n"
+                           "6\tpaired\tbaz\tmap.tsv\tgs+names\n";
 #ifdef _WIN32
     _wputenv_s(L"SOTC_TEXTURE_PACKS", list.c_str());
 #else
     setenv("SOTC_TEXTURE_PACKS", list.c_str(), 1);
 #endif
-    assert(supported() && packs().size() == 2);
+    assert(supported() && packs().size() == 3);
     assert(packs()[0].name == "first" && packs()[0].map.empty() && !packs()[0].gsAlpha);
     assert(packs()[1].id == 5 && packs()[1].folder == "bar" && packs()[1].map == "map.tsv" && packs()[1].gsAlpha);
+    assert(!packs()[1].namesToo && packs()[2].gsAlpha && packs()[2].namesToo);
     const Settings expected{false, 16777215, Max2K, 1536, false, true, 8};
     setSettings(expected);
     const auto text = saved();
