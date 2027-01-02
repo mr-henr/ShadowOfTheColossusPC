@@ -396,6 +396,15 @@ In the game, **F1** or **Select + Start** opens the settings menu. **F3** or
 **L3 + R3** asks before closing the game. Use the mouse, keyboard, or controller
 to confirm or cancel.
 
+In the American edition on Windows and Linux, the same settings are also part of
+the game's own **Options** screen, in the title menu and in the pause menu, drawn
+in the game's letters. **L1/R1** switch between **Game** (the original page),
+**Graphics**, **Effects**, **Textures** and **Display**. On a keyboard the tabs
+use the keys of the D-pad's left and right (**Q** and **E**). **Up/Down** choose
+a row, **Left/Right** or **✕** change it, and **△** or **○** go back. Save
+states, system and debug options stay in the **F1** menu.
+`SOTC_GAME_SETTINGS=0` leaves the Options screen as it was.
+
 In the launcher, use the D-pad or stick to move focus, **A/✕** to confirm, and
 **B/○** to go back or close dialogs. **LB/RB** or **L1/R1** switch tabs.
 **Start/Options** starts the prepared game, and **←/→** adjust the selected

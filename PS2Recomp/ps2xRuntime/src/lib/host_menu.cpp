@@ -1,4 +1,5 @@
 #include "runtime/host_menu.h"
+#include "game_settings.h"
 #include "host_gamepad.h"
 #include "host_status.h"
 #include "native/native_backend.h"
@@ -21,12 +22,14 @@
 #include "raylib.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <iterator>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -112,9 +115,11 @@ namespace
 
     // ---- Text -------------------------------------------------------------
 
+    int g_pagesLanguage = 0; // like Settings::language, while the game's Options pages are written
+
     bool portuguese()
     {
-        const int choice = g_settings.language.load();
+        const int choice = g_pagesLanguage ? g_pagesLanguage : g_settings.language.load();
         if (choice != 0)
             return choice == 1;
         static const bool systemPt = []
@@ -1211,6 +1216,123 @@ namespace
         save();
     }
 
+    void changeRow(int tab, const Row &row, int direction)
+    {
+        if (!rowEnabled(row))
+            return;
+        if (row.kind == Row::Setting)
+        {
+            change(static_cast<ItemId>(row.id), direction);
+            return;
+        }
+        if (row.kind == Row::Reset)
+            resetTab(tab);
+        else
+        {
+            native_renderer::tuningStep(native_renderer::tuningItems()[row.id], direction);
+            if (controlOf(row) == Control::Presets)
+                followPresetTextures();
+        }
+        save();
+    }
+
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+    // ---- The pages of the game's Options screen (game_settings.h) -------------
+
+    // What only the F1 menu offers stays out: save states, system, debug and
+    // the textures' diagnostics, which are a page of their own.
+    constexpr int kPagesTabs[] = {kQualityTab, kEffectsTab, kTexturesTab, kDisplayTab};
+    const char *const kPagesTitles[] = {"Graphics", "Effects", "Textures", "Display"};
+    const char *const kPagesTitlesPt[] = {"Gráficos", "Efeitos", "Texturas", "Tela"};
+
+    struct PageChange
+    {
+        int page, row, direction;
+    };
+    std::mutex g_pagesMutex;
+    std::shared_ptr<const std::vector<pages::Page>> g_pages;
+    std::vector<PageChange> g_pageChanges;
+    std::chrono::steady_clock::time_point g_pagesRead{};
+    bool g_pagesPortuguese = false;
+
+    std::vector<Row> pageRows(int page)
+    {
+        std::vector<Row> rows = rowsOf(kPagesTabs[page]);
+        std::erase_if(rows, [](const Row &row) { return row.kind == Row::Setting && row.id == kTextureDiagnostics; });
+        return rows;
+    }
+
+    pages::Row pageRow(const Row &row)
+    {
+        pages::Row out;
+        out.label = rowLabel(row);
+        out.help = rowHelp(row);
+        out.enabled = rowEnabled(row);
+        const Control control = controlOf(row);
+        if (row.kind == Row::Setting)
+            out.value = valueText(static_cast<ItemId>(row.id));
+        else if (row.kind == Row::Tuning)
+            out.value = native_renderer::tuningValueText(native_renderer::tuningItems()[row.id], portuguese());
+        switch (control)
+        {
+        case Control::Switch:
+            out.kind = pages::Kind::Switch;
+            out.on = out.value == "On" || out.value == T("On");
+            break;
+        case Control::Slider:
+            out.kind = pages::Kind::Slider;
+            out.place = sliderPlace(row);
+            break;
+        case Control::Action: out.kind = pages::Kind::Action; break;
+        case Control::Presets:
+        {
+            const int preset = currentPreset();
+            const auto button = std::find(std::begin(kPresetButtons), std::end(kPresetButtons), preset);
+            if (button != std::end(kPresetButtons))
+                out.value = presetName(static_cast<int>(button - std::begin(kPresetButtons)));
+            else if (preset == native_renderer::kPresetCustom)
+                out.value = T("Custom");
+            break;
+        }
+        case Control::Choice: break;
+        }
+        return out;
+    }
+
+    void updatePages()
+    {
+        std::vector<PageChange> changes;
+        bool wanted;
+        {
+            std::lock_guard lock(g_pagesMutex);
+            wanted = std::chrono::steady_clock::now() - g_pagesRead < std::chrono::milliseconds(500);
+            changes.swap(g_pageChanges);
+            if (!wanted)
+                g_pages.reset();
+            g_pagesLanguage = g_pagesPortuguese ? 1 : 2;
+        }
+        for (const PageChange &change : changes)
+        {
+            const std::vector<Row> rows = pageRows(change.page);
+            if (change.row >= 0 && change.row < static_cast<int>(rows.size()))
+                changeRow(kPagesTabs[change.page], rows[change.row], change.direction);
+        }
+        if (wanted)
+        {
+            auto all = std::make_shared<std::vector<pages::Page>>();
+            for (int page = 0; page < static_cast<int>(std::size(kPagesTabs)); ++page)
+            {
+                all->push_back({(portuguese() ? kPagesTitlesPt : kPagesTitles)[page], {}});
+                for (const Row &row : pageRows(page))
+                    all->back().rows.push_back(pageRow(row));
+            }
+            std::lock_guard lock(g_pagesMutex);
+            g_pages = std::move(all);
+        }
+        g_pagesLanguage = 0;
+    }
+#endif
+
     // ---- Input --------------------------------------------------------------
 
     enum Button
@@ -1895,8 +2017,31 @@ bool isOpen()
 bool quitRequested() { return g_quit; }
 bool inputBlocked() { return isOpen() || g_holdBlock; }
 
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+std::shared_ptr<const std::vector<pages::Page>> pages::read(bool portuguese)
+{
+    std::lock_guard lock(g_pagesMutex);
+    g_pagesRead = std::chrono::steady_clock::now();
+    if (g_pagesPortuguese != portuguese)
+        g_pages.reset();
+    g_pagesPortuguese = portuguese;
+    return g_pages;
+}
+
+void pages::change(int page, int row, int direction)
+{
+    if (page < 0 || page >= static_cast<int>(std::size(kPagesTabs)))
+        return;
+    std::lock_guard lock(g_pagesMutex);
+    g_pageChanges.push_back({page, row, direction});
+}
+#endif
+
 void update()
 {
+#if defined(PS2X_DESKTOP_VIDEO) && !defined(__ANDROID__)
+    updatePages();
+#endif
     ps2pad::pollGamepads();
     readButtons();
     if (g_holdBlock && !anyDown()
@@ -2129,22 +2274,8 @@ void update()
     int direction = mouseActivate ? mouseDirection : (pressed(kCross) || forward) ? 1 : back ? -1 : 0;
     if (control == Control::Action && !mouseActivate && !pressed(kCross))
         direction = 0;
-    if (direction == 0 || !rowEnabled(row))
-        return;
-    if (row.kind == Row::Setting)
-    {
-        change(static_cast<ItemId>(row.id), direction);
-        return;
-    }
-    if (row.kind == Row::Reset)
-        resetTab(g_tab);
-    else
-    {
-        native_renderer::tuningStep(native_renderer::tuningItems()[row.id], direction);
-        if (control == Control::Presets)
-            followPresetTextures();
-    }
-    save();
+    if (direction != 0)
+        changeRow(g_tab, row, direction);
 }
 
 void drawStatus(const std::string &frames, const std::string &message, int screenWidth, int screenHeight)

@@ -580,6 +580,33 @@ namespace fixture
         assert(values.renderScale == 3.0f);
         key(KEY_F1);
     }
+
+    // The same settings as text, for the game's own Options screen.
+    void optionsPages()
+    {
+        namespace pages = hostmenu::pages;
+        for (const bool pt : {false, true})
+        {
+            pages::read(pt);
+            frame();
+            const auto all = pages::read(pt);
+            assert(all && all->size() == 4 && all->back().title == (pt ? "Tela" : "Display"));
+            size_t vsync = 0;
+            for (const auto &page : *all)
+                for (const auto &row : page.rows)
+                    assert(!row.label.empty() && !row.help.empty());
+            while (all->back().rows.at(vsync).label != (pt ? "Sincronização vertical" : "VSync"))
+                ++vsync;
+            const bool before = hostmenu::settings().vsync.load();
+            assert(all->back().rows[vsync].kind == pages::Kind::Switch && all->back().rows[vsync].on == before);
+            pages::change(3, static_cast<int>(vsync), 1);
+            pages::change(3, 1000, 1); // not a row
+            pages::change(9, 0, 1);    // not a page
+            assert(hostmenu::settings().vsync.load() == before); // the host thread changes it
+            frame();
+            assert(hostmenu::settings().vsync.load() != before && pages::read(pt)->back().rows[vsync].on != before);
+        }
+    }
 }
 
 int main()
@@ -708,6 +735,9 @@ int main()
 
     rendererCapabilities();
     std::puts("PASS: F1 checks GS controls and restores USA widescreen and native presentation");
+
+    optionsPages();
+    std::puts("PASS: the Options screen's pages follow the settings and change them on the host thread in PT/EN");
 
     key(KEY_F1);
     hostmenu::g_stateConfirm = false;

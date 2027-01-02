@@ -18,6 +18,7 @@ def build_base(root, build, output):
              "-I" + str(runtime / "include"), "-I" + str(iop_headers), "-I" + str(raylib)]
     digest = hashlib.sha256(repr(flags).encode() + subprocess.check_output(["g++", "--version"]))
     inputs = [sources[0], runtime / "src/lib/native/native_backend.h", runtime / "src/lib/desktop_widescreen.h",
+              runtime / "src/lib/game_settings.h",
               *(raylib / name for name in ("raylib.h", "raymath.h", "rlgl.h"))]
     for folder in (overrides, runtime / "include", iop_headers):
         inputs.extend(path for path in sorted(folder.rglob("*")) if path.is_file())

@@ -26,6 +26,7 @@
 #include "sotc_texture_mods.h"
 #include "sotc_pcsx2_textures.h"
 #include "sotc_texture_cache.h"
+#include "sotc_menu_font.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/desktop_input.h"
@@ -1085,6 +1086,47 @@ namespace sotc_native
     std::shared_ptr<const ActivePack> g_activePack;
     bool g_backgroundTextures = true;
 
+    // The pack's picture of a menu font, for the settings in the game's
+    // Options screen: the letters found in it, used while it is on screen.
+    struct MenuFont
+    {
+        uint64_t id = 0;
+        bool shown = false; // game thread
+        std::vector<sotc_menu_font::Letter> letters;
+    };
+    std::array<MenuFont, sotc_menu_font::LetterAtlases> g_menuFonts;
+    std::mutex g_menuFontMutex; // id and letters
+    uint32_t g_menuFontVersion = 0; // game thread: another set of them is shown
+
+    int menuFontOf([[maybe_unused]] uint32_t header)
+    {
+#if !defined(__ANDROID__) // no Options pages there
+        header &= 0x1FFFFFFu;
+        if (header < 0x30u)
+            return -1;
+        const std::string_view before(reinterpret_cast<const char *>(g_ram + header - 0x30u), 0x30u);
+        for (int i = 0; i < sotc_menu_font::LetterAtlases; ++i)
+            if (before.find(sotc_menu_font::kNames[i]) != std::string_view::npos)
+                return i;
+#endif
+        return -1;
+    }
+
+    // Loading thread.
+    void readMenuFont(int font, uint64_t id, const mods::Entry &entry)
+    {
+        mods::Options options;
+        options.mipmaps = false;
+        options.maxDimension = 1024;
+        mods::TextureImage image;
+        std::vector<sotc_menu_font::Letter> letters;
+        if (mods::loadEntry(entry, options, image))
+            letters = sotc_menu_font::find(static_cast<sotc_menu_font::Atlas>(font), image.bytes.data(), image.width, image.height);
+        std::lock_guard lock(g_menuFontMutex);
+        if (g_menuFonts[font].id == id)
+            g_menuFonts[font].letters = std::move(letters);
+    }
+
     mods::cache::Cache &textureCache()
     {
         thread_local mods::cache::Cache cache(mods::directory("SOTC_TEXTURE_CACHE_DIR"));
@@ -1278,6 +1320,9 @@ namespace sotc_native
         if ((g_activePack && !selected) || (change && initialized))
         {
             g_activePack.reset();
+            for (auto &font : g_menuFonts)
+                font.shown = false;
+            ++g_menuFontVersion;
             native_renderer::discardTextures();
             g_creditReplacement = false;
             if (!selected)
@@ -1317,6 +1362,12 @@ namespace sotc_native
     {
         if (id == kIntroCreditAtlas)
             g_creditReplacement = true;
+        for (auto &font : g_menuFonts)
+            if (font.id == id)
+            {
+                font.shown = true;
+                ++g_menuFontVersion;
+            }
     }
 
     void deliverTextures()
@@ -1387,7 +1438,15 @@ namespace sotc_native
             }
             return;
         }
-        stream().request(drawKey, [pack = g_activePack, src, key, repeatWidth, log](uint64_t room) -> std::optional<mods::TextureImage> {
+        const int font = repeatWidth ? -1 : menuFontOf(src->header);
+        if (font >= 0)
+        {
+            // The original is on screen until this one is uploaded.
+            std::lock_guard lock(g_menuFontMutex);
+            g_menuFonts[font] = {drawKey, false, {}};
+            ++g_menuFontVersion;
+        }
+        stream().request(drawKey, [pack = g_activePack, src, key, drawKey, repeatWidth, log, font](uint64_t room) -> std::optional<mods::TextureImage> {
             const bool mapped = pack->mapOnly();
             const unsigned formats = repeatWidth ? 0 : pack->formats;
             uint32_t dropped = 0;
@@ -1407,6 +1466,8 @@ namespace sotc_native
                 if (entries.size() != 1 || first.x || first.y || first.width != src->width || first.height != src->height)
                     if (!decodeTexture(*src, original.pixels, original.levels) || !original.levels)
                         return false;
+                if (font >= 0 && entries.size() == 1 && !first.x && !first.y && first.width == src->width && first.height == src->height)
+                    readMenuFont(font, drawKey, first);
                 return prepareReplacement(*pack, entries, original, options, formats, image);
             };
             bool loaded = tryEntries(findReplacement(*pack, *src, key, std::nullopt, file, cycle));
@@ -6547,6 +6608,7 @@ namespace sotc_native {
         if (apply) {
             if (!native_renderer::resetStateFrame(error)) return false;
             if (!native_renderer::restoreState(s.gpu,error) || !restoreSotcSystemState(s.system,error)) return false;
+            ++g_menuFontVersion;
             ++g_stateEpoch; for (auto &memo:g_textureMemo) memo={}; g_packetMemo={};
             sampleButtonPrompts();
             clearPendingSkin();
@@ -6701,4 +6763,22 @@ void installSotcNative(PS2Runtime &runtime)
 void sotcNativeTexturesRewritten()
 {
     ++sotc_native::g_stateEpoch;
+}
+
+// The letters of each menu font a texture pack replaces on screen. None for an
+// original one, and for a replacement whose words are not recognised: it is
+// then read like the original. Returns the version, which changes with them
+// and when a state is loaded; nothing is written when it is the known one.
+uint32_t sotcNativeMenuFonts(uint32_t known, std::array<std::optional<std::vector<sotc_menu_font::Letter>>, sotc_menu_font::LetterAtlases> &letters)
+{
+    using namespace sotc_native;
+    if (known == g_menuFontVersion)
+        return known;
+    std::lock_guard lock(g_menuFontMutex);
+    for (size_t i = 0; i < letters.size(); ++i)
+        if (g_menuFonts[i].shown && !g_menuFonts[i].letters.empty())
+            letters[i] = g_menuFonts[i].letters;
+        else
+            letters[i].reset();
+    return g_menuFontVersion;
 }

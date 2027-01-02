@@ -90,6 +90,10 @@ namespace sotc_option_input
 
     template <const Edition &edition>
     inline DirectionRepeat horizontal;
+    // The VBlank another page was last drawn over OPTION_TOP (sotc_game_settings.h).
+    inline uint64_t coveredAt = ~0ull;
+    inline void cover() { coveredAt = ps2_stats::vblanks.load(std::memory_order_relaxed); }
+    inline bool covered() { return ps2_stats::vblanks.load(std::memory_order_relaxed) - coveredAt <= 5; }
     template <const Edition &edition, bool adjusting>
     inline PS2Runtime::RecompiledFunction original = nullptr;
 
@@ -100,7 +104,7 @@ namespace sotc_option_input
         {
             const uint32_t menu = GPR_U32(ctx, 4);
             const uint32_t layer = optionsLayer(rdram, menu);
-            if (layer != 0 && hostmenu::inputBlocked())
+            if (layer != 0 && (covered() || hostmenu::inputBlocked()))
                 horizontal<edition> = {};
             else if (layer != 0)
             {
