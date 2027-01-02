@@ -93,7 +93,7 @@ namespace sotc_option_input
     // The VBlank another page was last drawn over OPTION_TOP (sotc_game_settings.h).
     inline uint64_t coveredAt = ~0ull;
     inline void cover() { coveredAt = ps2_stats::vblanks.load(std::memory_order_relaxed); }
-    inline bool covered() { return ps2_stats::vblanks.load(std::memory_order_relaxed) - coveredAt <= 5; }
+    inline bool covered() { return coveredAt != ~0ull && ps2_stats::vblanks.load(std::memory_order_relaxed) - coveredAt <= 5; }
     template <const Edition &edition, bool adjusting>
     inline PS2Runtime::RecompiledFunction original = nullptr;
 
