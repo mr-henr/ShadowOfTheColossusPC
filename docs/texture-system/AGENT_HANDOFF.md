@@ -2,6 +2,22 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-02: menu sprites clamp at the edge of their picture
+
+- **Goal:** the stray "V" after "Câmera Horizontal" and "Mira Horizontal" in the Brazilian Portuguese options.
+- **Findings:** the translation cuts "Horizontal" 80 pixels wide from u = 184, 8 past its 256-pixel picture. The sprites ask
+  for CLAMP (`spriteInitObject` 0x010A1D50); the native renderer repeated every 2D sprite. 1.2.46 has the same code.
+- **Files and functions:** `captureSpriteClamp`, `inSpriteDraw`, `flush2D` and `emit2D` in `game/overrides/sotc_native.cpp`.
+  CLAMP_1 of `spriteDrawSprite` and `spriteDrawSpriteTexNoSet` travels in two unused PRIM bits. Repeat and region modes
+  are unchanged. The PAL preview has its own sprite path and still repeats.
+- **Tests:** `tests/native/fidelity.cpp`, run on Windows. In the game, hidden window, OpenGL, before and after: title, Options
+  pages, map, subtitles, time attack screens and the fight display, English disc; title and Options, Portuguese disc; the
+  version without the menu; the reference pack. Only the "V" and hairline cuts in the title's letters changed. Vulkan ran the
+  same route without errors, but its pictures were not seen (snapshots need OpenGL). Codex reviewed the change.
+- **Commit:** `42504ba` in `feature/pcsx2-texture-packs`, merged into `feature/in-game-settings` (`15fdbce`), picked here.
+- **Installed** in the delivered folder: `game.exe` sha256 `19e2ec25...`. To go back, copy the files of
+  `reserva-2027-01-02-antes-da-correcao-do-V`.
+
 ## 2027-01-02: in-game settings installed in the delivered folder
 
 `feature/in-game-settings` (`83973ef`) was built clean and installed in the delivered folder: `libps2_runtime.a`,

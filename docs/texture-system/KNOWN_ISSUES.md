@@ -43,10 +43,3 @@
 - **Bluetooth PlayStation controller switched by another program (Windows):** once any program turns on the enhanced
   reports (the launcher no longer does), the game sees the controller but gets no input until it is turned off and on.
   Steam and browsers are likely to do it (not tested). The game reads DirectInput only and does not parse report 0x11.
-- **A stray "V" after "Câmera Horizontal" and "Mira Horizontal" (Brazilian Portuguese, native renderer):** not from our
-  menu. The translation's layout cuts the word "Horizontal" 80 pixels wide from u = 184, 8 past the edge of its 256-pixel
-  picture. The game asks for CLAMP on these sprites (`spriteInitObject`, `0x010a1d50`), which leaves those 8 pixels blank.
-  The native renderer ignores that request for 2D sprites and repeats the picture, so they show the "V" that starts the
-  row ("Vibração"). The same code is in 1.2.46. Found by reading the disc data, the game's code and the renderer; not
-  compared in the running game yet. Fix built on `fix/menu-sprite-clamp`, not merged: it still needs the
-  check in the running game.
