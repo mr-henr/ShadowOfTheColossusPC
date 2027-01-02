@@ -2,6 +2,23 @@
 
 Newest entry first. Each entry: goal, findings, files and functions, tests and results, problems, commit, next steps.
 
+## 2027-01-02: one pull request for the original, prepared and not opened
+
+- **Goal:** GenissonEmilio asked for a single pull request with the integrated menu, and will test on the PC and on Android.
+  Source `feature/in-game-settings`. It is opened only after the owner approves the text.
+- **Linux check:** failing on that branch since `83973ef`. `sotc_option_input.h` took the first five VBlanks for a covered
+  page (`de46d81`). One race was only in the `texture_stream` test (`d9f8394`).
+- **Players' compiled objects:** `achievements.h` and `native_renderer.h` are in the hashed include folder, so every player
+  would have compiled the game again. No unit includes them (`clang -M`, one unit of each of the 4 include lists of 18,402
+  units). `compile_inputs.py` now maps them to the previous hashes. Checked on the source folders of both versions, LF and CRLF.
+- **Android, read in the code and confirmed by Codex:** the Options pages are not compiled there, the importer is unchanged
+  and takes native IDs or a version 1 map, so PCSX2 packs still do not work directly and the desktop's exported maps
+  (version 2) are refused, as before. Imported packs now use the background loader. Risk: peak memory with 4K images.
+- **Tests:** GitHub built the Android app and ran its emulator checks on this code before the last two small changes
+  (README and `compile_inputs.py`). On the reference PC, `b7fafc8` ran both Options menus, OpenGL in Portuguese and in English with
+  the pack, and Vulkan without pictures. Clean exits. No phone was used.
+- **Commits:** `de46d81`, `d9f8394`, `01253d5`, `c49cb76`; `b7fafc8` is the head for the pull request.
+
 ## 2027-01-02: the original's keep-awake change taken
 
 - **Goal:** the fork was two commits behind upstream `main` (`a717f10` and its merge `c1b5bf2`).
